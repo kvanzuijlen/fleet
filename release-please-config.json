@@ -16,6 +16,7 @@
   "packages": {
     ".": {
       "package-name": "fleet",
+      "initial-version": "0.1.0",
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
         { "type": "json", "path": "plugins/antigravity/plugin.json", "jsonpath": "$.version" },
