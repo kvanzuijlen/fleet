@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Fleet Hub</title>
+  <link rel="icon" type="image/svg+xml" href="./ui/logo.svg" />
+  <link rel="stylesheet" href="./ui/style.css" />
+</head>
+<body>
+  <header class="top-app-bar" id="topAppBar">
+    <div class="top-app-bar-inner">
+      <div class="brand">
+        <img class="brand-logo" src="./ui/logo.svg" width="32" height="32" alt="" aria-hidden="true" />
+        <div class="brand-text">
+          <h1 id="title">Fleet Hub</h1>
+          <div class="sub" id="subtitle" aria-live="polite">Loading fleet status...</div>
+        </div>
+      </div>
+      <div class="actions">
+        <div class="btn-group" role="group" aria-label="Refresh controls">
+          <button class="auto-on" id="autoBtn" aria-pressed="true" onclick="toggleAutoRefresh()" title="Toggle automatic 5-second refresh while tab is visible">
+            <span class="auto-dot" aria-hidden="true"></span>
+            <span id="autoLabel">Auto: 5s</span>
+          </button>
+          <button id="refreshBtn" onclick="loadStatus(false)">
+            <svg class="btn-ico" id="refreshIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+            <span>Refresh</span>
+          </button>
+        </div>
+        <button class="tonal has-icon" id="dryRunBtn" onclick="syncTranscripts(true)">
+          <svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H4V5h16v14zM19.41 10.42 17.99 9l-3.17 3.17-1.41-1.42L12 12.16 14.82 15l4.59-4.58zM5 7h5v2H5V7zm0 4h5v2H5v-2zm0 4h5v2H5v-2z"/></svg>
+          <span>Check Transcripts</span>
+        </button>
+        <button class="has-icon" id="syncBtn" onclick="syncTranscripts(false)">
+          <svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+          <span>Sync Now</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <main>
+      <div id="connectionBanner" class="banner err" role="alert" aria-live="assertive" style="display:none"></div>
+      <div id="tsnetBanner" class="banner" role="status" style="display:none"></div>
+      <div id="upgradeBanner" class="banner" role="status" aria-live="polite" style="display:none"></div>
+
+      <section aria-label="Fleet devices">
+        <div class="grid" id="devicesGrid"></div>
+      </section>
+
+      <section class="card card-filled section-card" aria-label="Background jobs">
+        <div class="row">
+          <span class="section-title">Background Jobs</span>
+          <span class="sub" id="jobsSummary">Loading...</span>
+        </div>
+        <div id="jobsBody" class="empty">No background jobs currently tracked across online peers.</div>
+        <div id="jobLogPanel" style="display:none"></div>
+      </section>
+
+      <section class="card card-filled section-card" aria-label="Transcript synchronization">
+        <div class="row">
+          <span class="section-title">Multi-Way Transcript Sync (Claude Code · Antigravity / Agy / IDE · Codex)</span>
+          <span class="sub" id="lastSyncLabel">Not synced yet</span>
+        </div>
+        <div id="syncBody" class="empty">Click "Check Transcripts" or "Sync Now" to inspect or converge transcripts across online peers.</div>
+      </section>
+    </main>
+  </div>
+
+  <script src="./ui/app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,46 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gocritic
+    - gosec
+    - misspell
+    - nilerr
+    - revive
+    - unconvert
+  settings:
+    errcheck:
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    gosec:
+      excludes:
+        - G104 # Audit errors not checked (covered by errcheck)
+        - G204 # Subprocess launched with variable (expected in CLI/transport runner)
+        - G304 # File path provided as taint input (paths are explicitly validated)
+        - G702 # Command injection taint heuristic (expected in remote/local exec runners)
+        - G703 # Path traversal taint heuristic (paths are explicitly validated with IsSafeRelPath/EvalSymlinks)
+        - G704 # SSRF taint heuristic (peer addresses are user-configured fleet nodes)
+    revive:
+      rules:
+        - name: exported
+          disabled: true
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck
+          - gosec
+          - gocritic
+          - bodyclose
+
+formatters:
+  enable:
+    - gofmt

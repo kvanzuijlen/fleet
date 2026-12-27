@@ -1,0 +1,52 @@
+name: Fleet Hub
+version: "0.1.0"
+slug: fleet
+description: >-
+  Always-on cross-host AI device fleet hub, Streamable HTTP MCP server (/mcp),
+  and multi-way session transcript sync coordinator (Claude Code, Antigravity/Agy/IDE, Codex)
+  with embedded Tailscale (tsnet) and Home Assistant Ingress dashboard.
+url: https://github.com/kvanzuijlen/fleet
+arch:
+  - aarch64
+  - amd64
+ports:
+  7420/tcp: 7420
+ports_description:
+  7420/tcp: Fleet RPC & Streamable HTTP MCP (/mcp)
+map:
+  - config:rw
+ingress: true
+ingress_port: 7420
+panel_icon: mdi:server-network
+panel_title: Fleet
+startup: application
+boot: auto
+init: false
+host_network: false
+options:
+  node_name: hassio
+  auth_token: ""
+  tags: "linux,homelab,homeassistant"
+  tsnet_enabled: true
+  tsnet_hostname: hassio-fleet
+  ts_authkey: ""
+  sync_transcripts_interval: "5m"
+  transcript_sources: "claude,antigravity,codex"
+  peers: []
+schema:
+  node_name: str
+  auth_token: password?
+  tags: str
+  tsnet_enabled: bool
+  tsnet_hostname: str
+  ts_authkey: password?
+  sync_transcripts_interval: str
+  transcript_sources: str
+  peers:
+    - name: str
+      transport: list(lan|tailscale|tsnet|ssh|iroh)
+      address: str
+      fallback_transport: list(|lan|tailscale|tsnet|ssh|iroh)?
+      fallback_address: str?
+      token: password?
+      tags: str?

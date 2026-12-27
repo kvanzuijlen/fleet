@@ -1,0 +1,11 @@
+/bin/
+ha-addon/bin/fleet-*
+dist/
+site/
+.cache/
+node_modules/
+.venv-systemone/
+.fleet-env-cache.json
+.DS_Store
+*.upgrade.tmp
+*.selfupgrade.tmp

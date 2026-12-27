@@ -1,0 +1,13 @@
+{
+  "name": "fleet",
+  "version": "0.1.0",
+  "description": "Cross-host AI device fleet router, executor, and MCP/transcript sync for macOS and Linux machines.",
+  "author": {
+    "name": "kvanzuijlen",
+    "url": "https://github.com/kvanzuijlen"
+  },
+  "repository": "https://github.com/kvanzuijlen/fleet",
+  "keywords": ["fleet", "mcp", "multi-host", "remote", "tailscale", "tsnet", "iroh", "linux", "macos"],
+  "mcpServers": "./.mcp.json",
+  "skills": "./skills/"
+}

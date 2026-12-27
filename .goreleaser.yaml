@@ -1,0 +1,46 @@
+version: 2
+
+project_name: fleet
+
+before:
+  hooks:
+    - go mod verify
+
+builds:
+  - id: fleet
+    main: ./cmd/fleet
+    binary: fleet
+    env:
+      - CGO_ENABLED=0
+    tags:
+      - tsnet
+    goos:
+      - darwin
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+      - -X github.com/kvanzuijlen/fleet/internal/version.Version=v{{ .Version }}
+      - -X github.com/kvanzuijlen/fleet/internal/version.Commit={{ .ShortCommit }}
+      - -X github.com/kvanzuijlen/fleet/internal/version.Date={{ .Date }}
+      - -X github.com/kvanzuijlen/fleet/internal/version.Repo={{ .Env.GITHUB_REPOSITORY }}
+
+archives:
+  - id: binaries
+    formats:
+      - binary
+    name_template: "fleet-{{ .Os }}-{{ .Arch }}"
+
+checksum:
+  name_template: "checksums.txt"
+  algorithm: sha256
+
+# release-please manages CHANGELOG.md and release notes on the GitHub Release;
+# GoReleaser appends the built binaries and checksums.txt to that release.
+changelog:
+  disable: true
+
+release:
+  mode: append

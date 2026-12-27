@@ -1,0 +1,15 @@
+{
+  "name": "fleet-marketplace",
+  "owner": {
+    "name": "kvanzuijlen",
+    "url": "https://github.com/kvanzuijlen"
+  },
+  "plugins": [
+    {
+      "name": "fleet",
+      "source": "./",
+      "description": "Cross-host AI device fleet router, executor, and MCP/transcript sync for macOS and Linux machines.",
+      "version": "0.1.0"
+    }
+  ]
+}

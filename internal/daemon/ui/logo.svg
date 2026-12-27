@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512" fill="none">
+  <defs>
+    <linearGradient id="fleet-grad" x1="16" y1="24" x2="52" y2="14" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EC4899"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+  </defs>
+  <path d="M16 14H52L46 24H25L16 14Z" fill="url(#fleet-grad)"/>
+  <path d="M16 28H43L38 37H25L16 28Z" fill="#06B6D4"/>
+  <path d="M16 14L25 24V51L16 45V14Z" fill="#EC4899"/>
+  <circle cx="48" cy="45" r="5" fill="#22D3EE"/>
+</svg>
