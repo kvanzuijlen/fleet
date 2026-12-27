@@ -204,6 +204,16 @@ By default (`"mode": "auto"`), no API keys are required. To configure a specific
 
 ---
 
+## Home Assistant Fleet Hub
+
+Run `fleet` as an always-on **Home Assistant App** (Ingress dashboard, periodic multi-way transcript sync, and Streamable HTTP `/mcp` server for `amd64` and `aarch64`):
+
+[![Open your Home Assistant instance and show the add add-on repository dialog with a specific repository URL pre-filled.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fkvanzuijlen%2Ffleet)
+
+Or add `https://github.com/kvanzuijlen/fleet` manually under **Settings → Apps → App Store → (⋮) Repositories** (see [ha-addon/DOCS.md](ha-addon/DOCS.md) for configuration options).
+
+---
+
 ## Releasing
 
 Releases are automated via **`release-please`** + **GoReleaser v2** ([.github/workflows/release.yml](.github/workflows/release.yml)):

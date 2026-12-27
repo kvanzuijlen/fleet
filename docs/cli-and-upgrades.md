@@ -46,6 +46,8 @@ fleet self-upgrade --peers              # upgrade local binary + push to all pee
 
 ## Home Assistant Fleet Hub App
 
+[![Open your Home Assistant instance and show the add add-on repository dialog with a specific repository URL pre-filled.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fkvanzuijlen%2Ffleet)
+
 The built-in **`ha-addon/`** Home Assistant App lets you add `https://github.com/kvanzuijlen/fleet` directly under **Settings → Apps → App Store → (⋮) Repositories** (`amd64` and `aarch64`), giving you:
 
 - An always-on **Home Assistant Ingress dashboard** showing live fleet nodes, transports, 1/5/15m load, background jobs, one-click peer upgrades, and multi-way transcript sync.
