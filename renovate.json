@@ -3,5 +3,18 @@
   "extends": [
     "config:best-practices",
     "customManagers:githubActionsVersions"
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Track Home Assistant add-on base images in ha-addon/build.yaml",
+      "managerFilePatterns": [
+        "/^ha-addon/build\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        ":\\s*(?<depName>ghcr\\.io/home-assistant/[a-z0-9-]+):(?<currentValue>[0-9]+\\.[0-9]+(?:\\.[0-9]+)?)"
+      ],
+      "datasourceTemplate": "docker"
+    }
   ]
 }
