@@ -7,7 +7,17 @@
     "url": "https://github.com/kvanzuijlen"
   },
   "repository": "https://github.com/kvanzuijlen/fleet",
-  "keywords": ["fleet", "mcp", "multi-host", "remote", "tailscale", "tsnet", "iroh", "linux", "macos"],
+  "keywords": [
+    "fleet",
+    "mcp",
+    "multi-host",
+    "remote",
+    "tailscale",
+    "tsnet",
+    "iroh",
+    "linux",
+    "macos"
+  ],
   "mcpServers": "./.mcp.json",
   "skills": "./skills/"
 }
