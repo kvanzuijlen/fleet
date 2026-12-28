@@ -1,5 +1,5 @@
 name: Fleet Hub
-version: 0.2.0
+version: 0.3.0
 slug: fleet
 description: >-
   Always-on cross-host AI device fleet hub, Streamable HTTP MCP server (/mcp),
