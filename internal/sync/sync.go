@@ -151,7 +151,7 @@ func Scan(rootDir, workspaceID string, opts Options) (fleet.SyncManifest, error)
 		if info.Size() > opts.MaxFileSizeBytes {
 			return nil
 		}
-		hash, err := HashFile(fullPath)
+		hash, err := defaultHashCache.HashFile(fullPath, info)
 		if err != nil {
 			return err
 		}
@@ -198,7 +198,7 @@ func ScanSingleFile(rootDir, rel string) (fleet.FileEntry, error) {
 	if err := ensureRealContained(realRoot, full); err != nil {
 		return fleet.FileEntry{}, err
 	}
-	hash, err := HashFile(full)
+	hash, err := defaultHashCache.HashFile(full, info)
 	if err != nil {
 		return fleet.FileEntry{}, err
 	}
@@ -530,6 +530,7 @@ func UnpackTarGzWithOptions(rootDir string, data []byte, deletePaths []string, o
 				cleanupTmp()
 				return err
 			}
+			defaultHashCache.Delete(target)
 		}
 	}
 
@@ -545,6 +546,7 @@ func UnpackTarGzWithOptions(rootDir string, data []byte, deletePaths []string, o
 		if err := os.Remove(target); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("delete %s: %w", clean, err)
 		}
+		defaultHashCache.Delete(target)
 	}
 	return nil
 }
