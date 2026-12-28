@@ -359,18 +359,33 @@ func (s *Server) handleIncoming(ctx context.Context, msg rpcMessage) {
 }
 
 func (s *Server) handleResourcesList(msg rpcMessage) {
+	uiMeta := map[string]any{
+		"ui": map[string]any{
+			"prefersBorder": false,
+		},
+	}
 	s.sendResult(msg.ID, map[string]any{
 		"resources": []map[string]any{
 			{
 				"uri":         terminalAppURI,
 				"name":        "Fleet Terminal",
-				"description": "Interactive terminal output & background job viewer for fleet command execution",
+				"description": "Interactive terminal output viewer for fleet command execution",
 				"mimeType":    terminalAppMIME,
-				"_meta": map[string]any{
-					"ui": map[string]any{
-						"prefersBorder": false,
-					},
-				},
+				"_meta":       uiMeta,
+			},
+			{
+				"uri":         devicesAppURI,
+				"name":        "Fleet Devices",
+				"description": "Interactive device fleet status, load, GPU, profile switcher, and host selector",
+				"mimeType":    terminalAppMIME,
+				"_meta":       uiMeta,
+			},
+			{
+				"uri":         jobsAppURI,
+				"name":        "Fleet Jobs",
+				"description": "Interactive background job monitor with live filtering, auto-refresh, log inspection, and cancellation",
+				"mimeType":    terminalAppMIME,
+				"_meta":       uiMeta,
 			},
 		},
 	})
@@ -384,19 +399,20 @@ func (s *Server) handleResourcesRead(msg rpcMessage) {
 		s.sendError(msg.ID, -32602, "invalid resources/read params")
 		return
 	}
-	if strings.TrimSpace(params.URI) != terminalAppURI {
+	uri := strings.TrimSpace(params.URI)
+	if !isAppResourceURI(uri) {
 		s.sendError(msg.ID, -32602, fmt.Sprintf("unknown resource URI: %s", params.URI))
 		return
 	}
 	html, err := readTerminalAppHTML()
 	if err != nil {
-		s.sendError(msg.ID, -32603, fmt.Sprintf("read terminal app HTML: %v", err))
+		s.sendError(msg.ID, -32603, fmt.Sprintf("read fleet app HTML: %v", err))
 		return
 	}
 	s.sendResult(msg.ID, map[string]any{
 		"contents": []map[string]any{
 			{
-				"uri":      terminalAppURI,
+				"uri":      uri,
 				"mimeType": terminalAppMIME,
 				"text":     html,
 				"_meta": map[string]any{
@@ -441,6 +457,32 @@ func (s *Server) handleToolsList(msg rpcMessage) {
 		{
 			"name":        "list_devices",
 			"description": "List fleet devices visible in the active profile (OS, arch, GPUs, installed tools, tags, transport, online status), along with active/available profiles and routing context.",
+			"_meta": map[string]any{
+				"ui": map[string]any{
+					"resourceUri": devicesAppURI,
+				},
+			},
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"profile": map[string]string{"type": "string", "description": "Optional named profile from ~/.config/fleet/config.json (e.g. 'work' or 'personal')."},
+				},
+			},
+		},
+		{
+			"name":        "open_fleet_devices",
+			"description": "Open the live auto-refreshing Fleet Devices dashboard in the side pane or sidebar.",
+			"_meta": map[string]any{
+				"ui": map[string]any{
+					"resourceUri": devicesAppURI,
+				},
+				"com.google.antigravity/ui": map[string]any{
+					"entrypoints": []map[string]any{
+						{"type": "aux_pane", "title": "Fleet Devices"},
+						{"type": "global", "title": "Fleet Devices"},
+					},
+				},
+			},
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -503,7 +545,7 @@ func (s *Server) handleToolsList(msg rpcMessage) {
 			"description": "List, inspect logs/status of, event-driven wait for, or cancel background/auto-detached jobs running on fleet hosts.",
 			"_meta": map[string]any{
 				"ui": map[string]any{
-					"resourceUri": terminalAppURI,
+					"resourceUri": jobsAppURI,
 				},
 			},
 			"inputSchema": map[string]any{
@@ -518,6 +560,28 @@ func (s *Server) handleToolsList(msg rpcMessage) {
 					"max_output_bytes": map[string]string{"type": "integer", "description": "Maximum tail bytes returned per stream (default 65536)."},
 					"format":           map[string]string{"type": "string", "description": "Text content format: 'text' (default, clean unescaped output) or 'json'."},
 					"profile":          map[string]string{"type": "string", "description": "Optional named profile."},
+				},
+			},
+		},
+		{
+			"name":        "open_fleet_jobs",
+			"description": "Open the live auto-refreshing Fleet Jobs monitor in the side pane or sidebar.",
+			"_meta": map[string]any{
+				"ui": map[string]any{
+					"resourceUri": jobsAppURI,
+				},
+				"com.google.antigravity/ui": map[string]any{
+					"entrypoints": []map[string]any{
+						{"type": "aux_pane", "title": "Fleet Jobs"},
+						{"type": "global", "title": "Fleet Jobs"},
+					},
+				},
+			},
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"host":    map[string]string{"type": "string", "description": "Optional host filter (defaults to 'all')."},
+					"profile": map[string]string{"type": "string", "description": "Optional named profile."},
 				},
 			},
 		},
@@ -619,29 +683,38 @@ func (s *Server) handleToolsCall(ctx context.Context, msg rpcMessage) {
 	}
 
 	switch params.Name {
-	case "list_devices":
+	case "list_devices", "open_fleet_devices":
+		autoRefresh := params.Name == "open_fleet_devices"
 		var args struct {
 			Profile string `json:"profile"`
 		}
 		if err := decodeToolArgs(params.Arguments, &args); err != nil {
-			s.sendToolText(msg.ID, "invalid list_devices arguments: "+err.Error(), true)
+			s.sendToolText(msg.ID, "invalid "+params.Name+" arguments: "+err.Error(), true)
 			return
 		}
 		cfg, prf, activeProfile, availProfiles, err := s.resolveScope(args.Profile)
 		if err != nil {
-			s.sendToolText(msg.ID, "list_devices error: "+err.Error(), true)
+			s.sendToolText(msg.ID, params.Name+" error: "+err.Error(), true)
 			return
 		}
 		orch := s.newOrchestrator(cfg)
 		nodes := orch.Refresh(ctx)
-		s.sendToolJSON(msg.ID, map[string]any{
+		samplingUsed := s.supportsSampling.Load()
+		payload := map[string]any{
 			"devices":            nodes,
 			"active_profile":     activeProfile,
 			"available_profiles": availProfiles,
 			"context":            prf.Context,
 			"default_host":       prf.DefaultHost,
-			"mcp_sampling_used":  s.supportsSampling.Load(),
-		}, false)
+			"mcp_sampling_used":  samplingUsed,
+		}
+		data, err := json.MarshalIndent(payload, "", "  ")
+		if err != nil {
+			s.sendToolText(msg.ID, "marshal error: "+err.Error(), true)
+			return
+		}
+		structured := buildDevicesStructured(nodes, activeProfile, availProfiles, s.opts.Profile != "", prf.Context, prf.DefaultHost, samplingUsed, autoRefresh)
+		s.sendToolResult(msg.ID, string(data), structured, false)
 
 	case "route_preview":
 		var args struct {
@@ -802,7 +875,8 @@ func (s *Server) handleToolsCall(ctx context.Context, msg rpcMessage) {
 			s.sendToolResult(msg.ID, formatRunResultText(&res), structured, isErr)
 		}
 
-	case "manage_jobs":
+	case "manage_jobs", "open_fleet_jobs":
+		autoRefresh := params.Name == "open_fleet_jobs"
 		var args struct {
 			Action         string `json:"action"`
 			Host           string `json:"host"`
@@ -815,12 +889,12 @@ func (s *Server) handleToolsCall(ctx context.Context, msg rpcMessage) {
 			Profile        string `json:"profile"`
 		}
 		if err := decodeToolArgs(params.Arguments, &args); err != nil {
-			s.sendToolText(msg.ID, "invalid manage_jobs arguments: "+err.Error(), true)
+			s.sendToolText(msg.ID, "invalid "+params.Name+" arguments: "+err.Error(), true)
 			return
 		}
-		cfg, _, _, _, err := s.resolveScope(args.Profile)
+		cfg, _, activeProfile, _, err := s.resolveScope(args.Profile)
 		if err != nil {
-			s.sendToolText(msg.ID, "manage_jobs error: "+err.Error(), true)
+			s.sendToolText(msg.ID, params.Name+" error: "+err.Error(), true)
 			return
 		}
 		orch := s.newOrchestrator(cfg)
@@ -828,7 +902,7 @@ func (s *Server) handleToolsCall(ctx context.Context, msg rpcMessage) {
 
 		asJSON := strings.EqualFold(strings.TrimSpace(args.Format), "json")
 		action := strings.ToLower(strings.TrimSpace(args.Action))
-		if action == "" {
+		if action == "" || params.Name == "open_fleet_jobs" {
 			action = "list"
 		}
 		switch action {
@@ -838,7 +912,7 @@ func (s *Server) handleToolsCall(ctx context.Context, msg rpcMessage) {
 				s.sendToolText(msg.ID, "manage_jobs list error: "+err.Error(), true)
 				return
 			}
-			structured := buildJobsListStructured(jobs)
+			structured := buildJobsListStructured(jobs, args.Host, activeProfile, autoRefresh)
 			if asJSON {
 				data, _ := json.MarshalIndent(map[string]any{"jobs": jobs}, "", "  ")
 				s.sendToolResult(msg.ID, string(data), structured, false)

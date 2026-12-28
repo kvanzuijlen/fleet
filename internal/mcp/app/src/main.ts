@@ -86,12 +86,67 @@ type JobPayload = {
   truncated?: boolean;
 };
 
+type GPUInfo = {
+  vendor?: string;
+  model?: string;
+  vram_mb?: number;
+  runtime?: string;
+};
+
+type CapabilityManifest = {
+  name?: string;
+  os?: string;
+  arch?: string;
+  cpu_cores?: number;
+  memory_mb?: number;
+  load_1m?: number;
+  load_5m?: number;
+  load_15m?: number;
+  gpus?: GPUInfo[];
+  tools?: string[];
+  tags?: string[];
+  version?: string;
+  commit?: string;
+  build_date?: string;
+  role?: string;
+  managed_runtime?: string;
+};
+
+type FleetNode = {
+  name: string;
+  transport: string;
+  address?: string;
+  fallback_transport?: string;
+  fallback_address?: string;
+  local?: boolean;
+  online: boolean;
+  last_seen?: string;
+  manifest?: CapabilityManifest;
+};
+
+type DevicesPayload = {
+  kind: "devices";
+  devices: FleetNode[];
+  active_profile?: string;
+  available_profiles?: string[];
+  profile_pinned?: boolean;
+  context?: string;
+  default_host?: string;
+  mcp_sampling_used?: boolean;
+  auto_refresh?: boolean;
+  updated_at?: string;
+};
+
 type JobsListPayload = {
   kind: "jobs_list";
   jobs: JobInfo[];
+  host_filter?: string;
+  profile?: string;
+  auto_refresh?: boolean;
+  updated_at?: string;
 };
 
-type StructuredPayload = RunPayload | FanOutPayload | JobPayload | JobsListPayload;
+type StructuredPayload = RunPayload | FanOutPayload | JobPayload | JobsListPayload | DevicesPayload;
 
 interface ViewState {
   loading: boolean;
@@ -109,6 +164,19 @@ interface ViewState {
   copied: boolean;
   busyAction: string | null;
   actionErr: string | null;
+  // Devices view state
+  devStatusFilter: "all" | "online" | "offline";
+  devSearch: string;
+  expandedTools: Record<string, boolean>;
+  attachedHost: string | null;
+  devicesAutoRefresh: boolean;
+  devicesAutoInitialized: boolean;
+  // Jobs list view state
+  jobStatusFilter: "all" | "running" | "completed" | "failed" | "cancelled";
+  jobHostFilter: string;
+  jobSearch: string;
+  jobsAutoRefresh: boolean;
+  jobsAutoInitialized: boolean;
 }
 
 const state: ViewState = {
@@ -127,10 +195,45 @@ const state: ViewState = {
   copied: false,
   busyAction: null,
   actionErr: null,
+  devStatusFilter: "all",
+  devSearch: "",
+  expandedTools: {},
+  attachedHost: null,
+  devicesAutoRefresh: false,
+  devicesAutoInitialized: false,
+  jobStatusFilter: "all",
+  jobHostFilter: "all",
+  jobSearch: "",
+  jobsAutoRefresh: false,
+  jobsAutoInitialized: false,
 };
 
-const app = new App({ name: "fleet-terminal", version: "1.0.0" }, {});
+const FLEET_LOGO_SVG = `<svg class="brand-logo" viewBox="0 0 64 64" fill="none" aria-hidden="true"><defs><linearGradient id="fg-top" x1="14" y1="16" x2="54" y2="16" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#EC4899"/><stop offset="100%" stop-color="#06B6D4"/></linearGradient><linearGradient id="fg-mid" x1="14" y1="32" x2="42" y2="32" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#EC4899"/><stop offset="100%" stop-color="#06B6D4"/></linearGradient></defs><rect x="14" y="10" width="11" height="44" rx="5.5" fill="#EC4899"/><rect x="14" y="10" width="38" height="11" rx="5.5" fill="url(#fg-top)"/><rect x="14" y="27" width="28" height="10" rx="5" fill="url(#fg-mid)"/></svg>`;
+const ICON_CHECK = `<svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>`;
+const ICON_REFRESH = `<svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>`;
+const ICON_SEARCH = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>`;
+const ICON_CLOSE = `<svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>`;
+
+document.addEventListener("pointerdown", (e) => {
+  const btn = (e.target as HTMLElement | null)?.closest("button");
+  if (!btn || btn.disabled) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const rect = btn.getBoundingClientRect();
+  const size = Math.max(rect.width, rect.height);
+  const rip = document.createElement("span");
+  rip.className = "md-ripple";
+  rip.style.width = rip.style.height = `${size}px`;
+  rip.style.left = `${e.clientX - rect.left - size / 2}px`;
+  rip.style.top = `${e.clientY - rect.top - size / 2}px`;
+  btn.appendChild(rip);
+  rip.addEventListener("animationend", () => rip.remove());
+});
+
+const app = new App({ name: "fleet", version: "1.0.0" }, {});
 let canCallTools = false;
+let canUpdateContext = false;
+let jobsAutoTimer: ReturnType<typeof setInterval> | null = null;
+let devicesAutoTimer: ReturnType<typeof setInterval> | null = null;
 
 function esc(s: string): string {
   return s
@@ -479,6 +582,7 @@ function renderJob(p: JobPayload): string {
   const jobBtns =
     canCallTools
       ? `
+        <button class="btn" data-job-action="list" data-host="all" data-job-id="" ${state.busyAction ? "disabled" : ""}>← All Jobs</button>
         <button class="btn" data-job-action="status" data-host="${esc(j.node_name)}" data-job-id="${esc(j.id)}" ${state.busyAction ? "disabled" : ""}>${state.busyAction === "status" ? "Refreshing…" : "Refresh"}</button>
         ${isRunning ? `<button class="btn" data-job-action="wait" data-host="${esc(j.node_name)}" data-job-id="${esc(j.id)}" ${state.busyAction ? "disabled" : ""}>${state.busyAction === "wait" ? "Waiting…" : "Wait"}</button>` : ""}
         ${isRunning ? `<button class="btn btn-danger" data-job-action="cancel" data-host="${esc(j.node_name)}" data-job-id="${esc(j.id)}" ${state.busyAction ? "disabled" : ""}>Cancel</button>` : ""}`
@@ -570,47 +674,326 @@ function renderFanOut(p: FanOutPayload): string {
     </div>`;
 }
 
-function renderJobsList(p: JobsListPayload): string {
-  const jobs = p.jobs || [];
-  const rows = jobs
-    .map((j) => {
-      const actions = canCallTools
-        ? `
-          <button class="btn" data-job-action="status" data-host="${esc(j.node_name)}" data-job-id="${esc(j.id)}" ${state.busyAction ? "disabled" : ""}>Inspect</button>
-          ${j.status === "running" ? `<button class="btn" data-job-action="wait" data-host="${esc(j.node_name)}" data-job-id="${esc(j.id)}" ${state.busyAction ? "disabled" : ""}>Wait</button>` : ""}
-          ${j.status === "running" ? `<button class="btn btn-danger" data-job-action="cancel" data-host="${esc(j.node_name)}" data-job-id="${esc(j.id)}" ${state.busyAction ? "disabled" : ""}>Cancel</button>` : ""}`
+function fmtNodeVersion(m?: CapabilityManifest): string {
+  const v = (m?.version || "").trim();
+  if (!v) return "";
+  if (v !== "dev" && !v.endsWith("-dev") && v !== "unknown") {
+    return v.startsWith("v") ? v : `v${v}`;
+  }
+  if (m?.commit) return `${v} (${m.commit})`;
+  return v;
+}
+
+function fmtUpdatedTime(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function renderDevices(p: DevicesPayload): string {
+  const all = p.devices || [];
+  const onlineCount = all.filter((d) => d.online).length;
+  const offlineCount = all.length - onlineCount;
+  const q = state.devSearch.trim().toLowerCase();
+
+  const filtered = all.filter((d) => {
+    if (state.devStatusFilter === "online" && !d.online) return false;
+    if (state.devStatusFilter === "offline" && d.online) return false;
+    if (!q) return true;
+    const m = d.manifest || {};
+    const hay = [
+      d.name,
+      d.transport,
+      d.fallback_transport,
+      m.os,
+      m.arch,
+      m.role,
+      m.managed_runtime,
+      m.version,
+      ...(m.tags || []),
+      ...(m.tools || []),
+      ...(m.gpus || []).map((g) => `${g.vendor || ""} ${g.model || ""} ${g.runtime || ""}`),
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return hay.includes(q);
+  });
+
+  const profiles = p.available_profiles || [];
+  const profileControls =
+    profiles.length > 0 && canCallTools && !p.profile_pinned
+      ? `<div class="profile-bar" role="group" aria-label="Profile filter">
+          <span class="profile-label">Profile</span>
+          <button class="m3-chip${!p.active_profile ? " active" : ""}" data-dev-profile="" ${state.busyAction ? "disabled" : ""}>${!p.active_profile ? ICON_CHECK : ""}<span>All</span></button>
+          ${profiles.map((pr) => `<button class="m3-chip${p.active_profile === pr ? " active" : ""}" data-dev-profile="${esc(pr)}" ${state.busyAction ? "disabled" : ""}>${p.active_profile === pr ? ICON_CHECK : ""}<span>${esc(pr)}</span></button>`).join("")}
+        </div>`
+      : p.active_profile
+        ? `<span class="pill pill-muted">profile: ${esc(p.active_profile)}${p.profile_pinned ? " (pinned)" : ""}</span>`
         : "";
+
+  const cards = filtered
+    .map((d) => {
+      const m = d.manifest || {};
+      const roles: string[] = [];
+      if (d.local) roles.push("local");
+      if (m.role === "hub") roles.push("hub");
+      if (m.managed_runtime) roles.push(m.managed_runtime);
+      const roleHtml = roles.map((r) => `<span class="role-chip">${esc(r)}</span>`).join("");
+
+      const statusPill = d.online
+        ? `<span class="status-calm is-ok"><span class="dot"></span>Online</span>`
+        : `<span class="status-calm is-off"><span class="dot"></span>Offline</span>`;
+
+      const platform = m.os && m.arch ? `${m.os}/${m.arch}` : m.os || m.arch || "";
+      const transportStr = d.fallback_transport ? `${d.transport} → ${d.fallback_transport}` : d.transport;
+      const specs: string[] = [];
+      if (platform) specs.push(`<code>${esc(platform)}</code>`);
+      if (transportStr) specs.push(esc(transportStr));
+      if (m.cpu_cores) specs.push(`${m.cpu_cores}&nbsp;cores`);
+      if (m.memory_mb) specs.push(`${Math.round(m.memory_mb / 1024)}&nbsp;GB`);
+
+      let loadHtml = "";
+      if (d.online && (m.load_1m || m.load_5m || m.load_15m)) {
+        const l1 = m.load_1m ?? 0;
+        const l5 = m.load_5m ?? 0;
+        const l15 = m.load_15m ?? 0;
+        const cores = Math.max(m.cpu_cores || 1, 1);
+        const pct = Math.min(100, Math.round((l1 / cores) * 100));
+        const fillCls = pct >= 85 ? "high" : pct >= 55 ? "mid" : "";
+        loadHtml = `
+          <div class="load-row" title="1m / 5m / 15m load average (${pct}% of ${cores} cores)">
+            <span class="mono">load ${l1.toFixed(2)} ${l5.toFixed(2)} ${l15.toFixed(2)}</span>
+            <div class="load-bar"><div class="load-fill ${fillCls}" style="width:${pct}%"></div></div>
+          </div>`;
+      }
+
+      const gpus = (m.gpus || []).filter((g) => g.model);
+      const gpuHtml = gpus.length
+        ? `<div class="gpu-row">${gpus
+            .map((g) => {
+              const vram = g.vram_mb ? ` · ${Math.round(g.vram_mb / 1024)}GB` : "";
+              return `<span class="gpu-chip">${esc(g.model || "")}${vram}</span>`;
+            })
+            .join("")}</div>`
+        : "";
+
+      const tags = m.tags || [];
+      const tagsHtml = tags.length
+        ? `<div class="chips-row">${tags.map((t) => `<button class="tag-chip" data-dev-tag="${esc(t)}" title="Filter by tag '${esc(t)}'">${esc(t)}</button>`).join("")}</div>`
+        : "";
+
+      const tools = m.tools || [];
+      const expanded = Boolean(state.expandedTools[d.name]);
+      const visibleTools = expanded ? tools : tools.slice(0, 7);
+      const hiddenCount = tools.length - visibleTools.length;
+      const toolsHtml = tools.length
+        ? `<div class="chips-row">${visibleTools.map((t) => `<span class="tool-chip">${esc(t)}</span>`).join("")}${
+            hiddenCount > 0
+              ? `<button class="tool-more" data-toggle-tools="${esc(d.name)}">+${hiddenCount} more</button>`
+              : expanded && tools.length > 7
+                ? `<button class="tool-more" data-toggle-tools="${esc(d.name)}">less</button>`
+                : ""
+          }</div>`
+        : "";
+
+      const ver = fmtNodeVersion(m);
+      const isAttached = state.attachedHost === d.name;
+      const footerActions = `
+        <div class="actions-row">
+          ${
+            canCallTools && d.online
+              ? `<button class="btn btn-sm btn-subtle" data-job-action="list" data-host="${esc(d.name)}" data-job-id="" ${state.busyAction ? "disabled" : ""}>Jobs</button>`
+              : ""
+          }
+          ${
+            canUpdateContext && d.online && m.role !== "hub"
+              ? `<button class="btn btn-sm${isAttached ? " active" : ""}" data-attach-host="${esc(d.name)}" title="${isAttached ? "Click to remove host pill from next chat message" : "Attach host pill to next chat message"}">${isAttached ? `${ICON_CHECK}<span>Attached</span>${ICON_CLOSE}` : "Use in chat"}</button>`
+              : ""
+          }
+        </div>`;
+
       return `
-        <tr>
-          <td><span class="pill pill-host">${esc(j.node_name)}</span></td>
-          <td class="mono">${esc(j.id)}</td>
-          <td>${renderStatusPill(j.status, j.exit_code)}</td>
-          <td class="mono">${fmtDur(j.duration_ms)}</td>
-          <td class="mono cmd-cell" title="${esc(j.command || "")}">${esc(j.command || "")}</td>
-          <td><div class="actions-row">${actions}</div></td>
-        </tr>`;
+        <article class="dev-card${d.online ? "" : " is-offline"}">
+          <div class="dev-head">
+            <div class="dev-name-wrap">
+              <span class="dev-name">${esc(d.name)}</span>
+              ${roleHtml}
+            </div>
+            ${statusPill}
+          </div>
+          <div class="dev-meta">${specs.join(" · ")}</div>
+          ${loadHtml}
+          ${gpuHtml}
+          ${tagsHtml}
+          ${toolsHtml}
+          <div class="dev-footer">
+            <span class="dev-ver">${ver ? `fleet ${esc(ver)}` : "&nbsp;"}</span>
+            ${footerActions}
+          </div>
+        </article>`;
     })
     .join("");
+
+  const updated = fmtUpdatedTime(p.updated_at);
+  const ctxFooter =
+    p.context || p.default_host || updated
+      ? `<div class="ctx-bar">
+          <span>${p.default_host ? `Default host: <code class="mono">${esc(p.default_host)}</code>` : ""}${p.default_host && p.context ? " · " : ""}${p.context ? esc(p.context) : ""}</span>
+          <span class="mono">${p.mcp_sampling_used ? "sampling: on · " : ""}${updated ? `updated ${esc(updated)}` : ""}</span>
+        </div>`
+      : "";
 
   return `
     <div class="card">
       <div class="topbar">
         <div class="meta-row">
-          <span class="pill pill-host">fleet jobs</span>
-          <span class="pill pill-muted">${jobs.length} tracked</span>
+          <span class="brand-title">${FLEET_LOGO_SVG}<span>Fleet Devices</span></span>
+          <span class="pill ${onlineCount > 0 ? "pill-ok" : "pill-muted"}">${onlineCount} / ${all.length} online</span>
+          ${profileControls}
         </div>
         <div class="actions-row">
-          ${canCallTools ? `<button class="btn" data-job-action="list" data-host="all" data-job-id="" ${state.busyAction ? "disabled" : ""}>${state.busyAction === "list" ? "Refreshing…" : "Refresh"}</button>` : ""}
+          ${canCallTools ? `<button class="btn btn-subtle" data-job-action="list" data-host="all" data-job-id="" ${state.busyAction ? "disabled" : ""}>Jobs</button>` : ""}
+          ${
+            canCallTools
+              ? `<div class="btn-group" role="group" aria-label="Refresh controls">
+                  <button class="btn${state.devicesAutoRefresh ? " active" : ""}" id="btn-dev-auto">Auto: 5s</button>
+                  <button class="btn" id="btn-dev-refresh" ${state.busyAction ? "disabled" : ""}>${ICON_REFRESH}<span>${state.busyAction === "devices" ? "Refreshing…" : "Refresh"}</span></button>
+                </div>`
+              : ""
+          }
         </div>
       </div>
       ${state.actionErr ? `<div class="notice notice-err">${esc(state.actionErr)}</div>` : ""}
+      <div class="subbar">
+        <div class="tabs">
+          <button class="tab${state.devStatusFilter === "all" ? " active" : ""}" data-dev-status="all">${state.devStatusFilter === "all" ? ICON_CHECK : ""}All <span class="count">${all.length}</span></button>
+          <button class="tab${state.devStatusFilter === "online" ? " active" : ""}" data-dev-status="online">${state.devStatusFilter === "online" ? ICON_CHECK : ""}Online <span class="count">${onlineCount}</span></button>
+          <button class="tab${state.devStatusFilter === "offline" ? " active" : ""}" data-dev-status="offline">${state.devStatusFilter === "offline" ? ICON_CHECK : ""}Offline <span class="count">${offlineCount}</span></button>
+        </div>
+        <div class="filter-wrap">
+          <label class="search-box">${ICON_SEARCH}<input class="filter-input" id="dev-search" type="search" placeholder="Filter devices…" value="${esc(state.devSearch)}" /></label>
+        </div>
+      </div>
       ${
-        jobs.length === 0
-          ? `<div class="empty-out">No background jobs found.</div>`
-          : `<table class="jobs-table">
-              <thead><tr><th>Host</th><th>Job ID</th><th>Status</th><th>Duration</th><th>Command</th><th></th></tr></thead>
-              <tbody>${rows}</tbody>
-            </table>`
+        filtered.length === 0
+          ? `<div class="empty-out">${all.length === 0 ? "No fleet devices configured yet." : "No devices match the active filter."}</div>`
+          : `<div class="devices-grid">${cards}</div>`
+      }
+      ${ctxFooter}
+    </div>`;
+}
+
+function renderJobsList(p: JobsListPayload): string {
+  const all = p.jobs || [];
+  let runN = 0;
+  let okN = 0;
+  let failN = 0;
+  let cancelN = 0;
+  const hostsSet = new Set<string>();
+  for (const j of all) {
+    hostsSet.add(j.node_name);
+    if (j.status === "running") runN++;
+    else if (j.status === "completed") okN++;
+    else if (j.status === "cancelled") cancelN++;
+    else failN++;
+  }
+  const hosts = Array.from(hostsSet).sort();
+  if (state.jobHostFilter !== "all" && !hostsSet.has(state.jobHostFilter)) {
+    state.jobHostFilter = "all";
+  }
+
+  const q = state.jobSearch.trim().toLowerCase();
+  const filtered = all.filter((j) => {
+    if (state.jobStatusFilter !== "all" && j.status !== state.jobStatusFilter) return false;
+    if (state.jobHostFilter !== "all" && j.node_name !== state.jobHostFilter) return false;
+    if (!q) return true;
+    const hay = `${j.node_name} ${j.id} ${j.command || ""} ${j.remote_cwd || ""} ${j.status}`.toLowerCase();
+    return hay.includes(q);
+  });
+
+  const hostFilterHtml =
+    hosts.length > 1
+      ? `<select class="select" id="job-host-filter" aria-label="Filter by host">
+          <option value="all"${state.jobHostFilter === "all" ? " selected" : ""}>All hosts (${hosts.length})</option>
+          ${hosts.map((h) => `<option value="${esc(h)}"${state.jobHostFilter === h ? " selected" : ""}>${esc(h)}</option>`).join("")}
+        </select>`
+      : "";
+
+  const rows = filtered
+    .map((j) => {
+      const isRun = j.status === "running";
+      const actions = canCallTools
+        ? `
+          <button class="btn btn-sm" data-job-action="status" data-host="${esc(j.node_name)}" data-job-id="${esc(j.id)}" ${state.busyAction ? "disabled" : ""}>Logs</button>
+          ${isRun ? `<button class="btn btn-sm btn-subtle" data-job-action="wait" data-host="${esc(j.node_name)}" data-job-id="${esc(j.id)}" ${state.busyAction ? "disabled" : ""}>Wait</button>` : ""}
+          ${isRun ? `<button class="btn btn-sm btn-danger" data-job-action="cancel" data-host="${esc(j.node_name)}" data-job-id="${esc(j.id)}" ${state.busyAction ? "disabled" : ""}>Cancel</button>` : ""}`
+        : "";
+      return `
+        <div class="job-item">
+          <div class="job-item-top">
+            <div class="meta-row">
+              <span class="pill pill-host">${esc(j.node_name)}</span>
+              ${renderStatusPill(j.status, j.exit_code)}
+              <span class="pill pill-muted mono">${esc(j.id)}</span>
+              ${j.duration_ms != null ? `<span class="pill pill-muted mono">${fmtDur(j.duration_ms)}</span>` : ""}
+            </div>
+            <div class="actions-row">${actions}</div>
+          </div>
+          ${j.command ? `<div class="job-item-cmd" title="${esc(j.command)}"><span class="prompt">$</span><span>${esc(j.command)}</span></div>` : ""}
+          ${j.remote_cwd ? `<div class="job-item-cwd">cwd: ${esc(j.remote_cwd)}</div>` : ""}
+          ${j.error ? `<div class="notice notice-err" style="border-radius:6px;border:none;padding:4px 8px;">${esc(j.error)}</div>` : ""}
+        </div>`;
+    })
+    .join("");
+
+  const updated = fmtUpdatedTime(p.updated_at);
+
+  return `
+    <div class="card">
+      <div class="topbar">
+        <div class="meta-row">
+          <span class="brand-title">${FLEET_LOGO_SVG}<span>Fleet Jobs</span></span>
+          ${p.host_filter && p.host_filter !== "all" ? `<span class="pill pill-host">${esc(p.host_filter)}</span>` : ""}
+          ${runN > 0 ? `<span class="pill pill-run"><span class="dot dot-pulse"></span>${runN} running</span>` : `<span class="pill pill-muted">${all.length} tracked</span>`}
+          ${failN > 0 ? `<span class="pill pill-err">${failN} failed</span>` : ""}
+        </div>
+        <div class="actions-row">
+          ${canCallTools ? `<button class="btn btn-subtle" id="btn-nav-devices" ${state.busyAction ? "disabled" : ""}>Devices</button>` : ""}
+          ${
+            canCallTools
+              ? `<div class="btn-group" role="group" aria-label="Refresh controls">
+                  <button class="btn${state.jobsAutoRefresh ? " active" : ""}" id="btn-jobs-auto">Auto: 5s</button>
+                  <button class="btn" data-job-action="list" data-host="${esc(p.host_filter || "all")}" data-job-id="" ${state.busyAction ? "disabled" : ""}>${ICON_REFRESH}<span>${state.busyAction === "list" ? "Refreshing…" : "Refresh"}</span></button>
+                </div>`
+              : ""
+          }
+        </div>
+      </div>
+      ${state.actionErr ? `<div class="notice notice-err">${esc(state.actionErr)}</div>` : ""}
+      <div class="subbar">
+        <div class="tabs">
+          <button class="tab${state.jobStatusFilter === "all" ? " active" : ""}" data-job-status="all">${state.jobStatusFilter === "all" ? ICON_CHECK : ""}All <span class="count">${all.length}</span></button>
+          <button class="tab${state.jobStatusFilter === "running" ? " active" : ""}" data-job-status="running">${state.jobStatusFilter === "running" ? ICON_CHECK : ""}Running <span class="count">${runN}</span></button>
+          <button class="tab${state.jobStatusFilter === "completed" ? " active" : ""}" data-job-status="completed">${state.jobStatusFilter === "completed" ? ICON_CHECK : ""}Done <span class="count">${okN}</span></button>
+          ${failN > 0 ? `<button class="tab${state.jobStatusFilter === "failed" ? " active" : ""}" data-job-status="failed">${state.jobStatusFilter === "failed" ? ICON_CHECK : ""}Failed <span class="count">${failN}</span></button>` : ""}
+          ${cancelN > 0 ? `<button class="tab${state.jobStatusFilter === "cancelled" ? " active" : ""}" data-job-status="cancelled">${state.jobStatusFilter === "cancelled" ? ICON_CHECK : ""}Cancelled <span class="count">${cancelN}</span></button>` : ""}
+        </div>
+        <div class="filter-wrap">
+          ${hostFilterHtml}
+          <label class="search-box">${ICON_SEARCH}<input class="filter-input" id="job-search" type="search" placeholder="Filter jobs…" value="${esc(state.jobSearch)}" /></label>
+        </div>
+      </div>
+      ${
+        filtered.length === 0
+          ? `<div class="empty-out">${all.length === 0 ? "No background jobs currently tracked." : "No jobs match the active filter."}</div>`
+          : `<div class="jobs-list">${rows}</div>`
+      }
+      ${
+        updated || p.profile
+          ? `<div class="ctx-bar"><span>${p.profile ? `profile: ${esc(p.profile)}` : "&nbsp;"}</span><span class="mono">${updated ? `updated ${esc(updated)}` : ""}</span></div>`
+          : ""
       }
     </div>`;
 }
@@ -636,8 +1019,9 @@ function render() {
   if (!root) return;
 
   const focusEl = document.activeElement as HTMLInputElement | null;
-  const wasFilterFocused = focusEl?.id === "filter-input";
-  const selStart = wasFilterFocused ? focusEl.selectionStart : null;
+  const focusedId = focusEl?.id || "";
+  const restoreFocusIds = new Set(["filter-input", "dev-search", "job-search"]);
+  const selStart = restoreFocusIds.has(focusedId) ? focusEl?.selectionStart ?? null : null;
 
   let html = "";
   if (state.loading) {
@@ -656,6 +1040,9 @@ function render() {
       case "jobs_list":
         html = renderJobsList(state.payload);
         break;
+      case "devices":
+        html = renderDevices(state.payload);
+        break;
     }
   } else {
     html = renderFallback();
@@ -664,8 +1051,8 @@ function render() {
   root.innerHTML = html;
   bindEvents();
 
-  if (wasFilterFocused) {
-    const inp = document.getElementById("filter-input") as HTMLInputElement | null;
+  if (restoreFocusIds.has(focusedId)) {
+    const inp = document.getElementById(focusedId) as HTMLInputElement | null;
     if (inp) {
       inp.focus();
       if (selStart != null) inp.setSelectionRange(selStart, selStart);
@@ -673,11 +1060,107 @@ function render() {
   }
 }
 
-async function runJobAction(action: string, host: string, jobId: string) {
+function stopAutoRefreshTimers() {
+  if (jobsAutoTimer !== null) {
+    clearInterval(jobsAutoTimer);
+    jobsAutoTimer = null;
+  }
+  if (devicesAutoTimer !== null) {
+    clearInterval(devicesAutoTimer);
+    devicesAutoTimer = null;
+  }
+}
+
+function syncAutoRefreshTimers() {
+  stopAutoRefreshTimers();
+  if (!canCallTools) return;
+  if (state.payload?.kind === "jobs_list" && state.jobsAutoRefresh) {
+    jobsAutoTimer = setInterval(() => {
+      if (document.hidden || state.payload?.kind !== "jobs_list" || state.busyAction) return;
+      const hostFilter = state.payload.host_filter || "all";
+      void runJobAction("list", hostFilter, "", true);
+    }, 5000);
+  } else if (state.payload?.kind === "devices" && state.devicesAutoRefresh) {
+    devicesAutoTimer = setInterval(() => {
+      if (document.hidden || state.payload?.kind !== "devices" || state.busyAction) return;
+      const profile = state.payload.active_profile || undefined;
+      void runDevicesRefresh(profile, true);
+    }, 5000);
+  }
+}
+
+async function runDevicesRefresh(profile?: string, silent = false) {
   if (!canCallTools || state.busyAction) return;
-  state.busyAction = action;
-  state.actionErr = null;
-  render();
+  state.busyAction = silent ? "devices-silent" : "devices";
+  if (!silent) {
+    state.actionErr = null;
+    render();
+  }
+  try {
+    const args: Record<string, unknown> = {};
+    if (profile) args.profile = profile;
+    const res = await app.callServerTool({ name: "list_devices", arguments: args });
+    applyToolResult(res as { content?: Array<{ type?: string; text?: string }>; structuredContent?: unknown; isError?: boolean });
+  } catch (err) {
+    state.actionErr = err instanceof Error ? err.message : String(err);
+  } finally {
+    state.busyAction = null;
+    syncAutoRefreshTimers();
+    render();
+  }
+}
+
+async function attachHostContext(hostName: string) {
+  if (!canUpdateContext || state.payload?.kind !== "devices") return;
+  // Clicking the already-attached host toggles it off by sending empty content to clear pending model context.
+  if (state.attachedHost === hostName) {
+    try {
+      await app.updateModelContext({ content: [] });
+      state.attachedHost = null;
+      state.actionErr = null;
+      render();
+    } catch (err) {
+      state.actionErr = err instanceof Error ? err.message : String(err);
+      render();
+    }
+    return;
+  }
+  const node = state.payload.devices.find((d) => d.name === hostName);
+  if (!node) return;
+  const m = node.manifest || {};
+  const summary = `Target fleet host "${node.name}" (${m.os || "?"}/${m.arch || "?"}, transport=${node.transport}, tags=[${(m.tags || []).join(", ")}]). Prefer running fleet commands on host="${node.name}".`;
+  try {
+    await app.updateModelContext({
+      content: [
+        {
+          type: "text",
+          text: summary,
+          // @ts-expect-error Antigravity UI label extension on model context blocks
+          _meta: {
+            "com.google.antigravity/ui": {
+              label: `Host: ${node.name}`,
+              description: `${m.os || "?"}/${m.arch || "?"} · ${node.transport}`,
+            },
+          },
+        },
+      ],
+    });
+    state.attachedHost = node.name;
+    state.actionErr = null;
+    render();
+  } catch (err) {
+    state.actionErr = err instanceof Error ? err.message : String(err);
+    render();
+  }
+}
+
+async function runJobAction(action: string, host: string, jobId: string, silent = false) {
+  if (!canCallTools || state.busyAction) return;
+  state.busyAction = silent ? `${action}-silent` : action;
+  if (!silent) {
+    state.actionErr = null;
+    render();
+  }
   try {
     const args: Record<string, unknown> = { action, host };
     if (jobId) args.job_id = jobId;
@@ -688,6 +1171,7 @@ async function runJobAction(action: string, host: string, jobId: string) {
     state.actionErr = err instanceof Error ? err.message : String(err);
   } finally {
     state.busyAction = null;
+    syncAutoRefreshTimers();
     render();
   }
 }
@@ -749,6 +1233,99 @@ function bindEvents() {
       void runJobAction(btn.dataset.jobAction || "status", btn.dataset.host || "", btn.dataset.jobId || "");
     });
   });
+
+  // Devices view bindings
+  const devAutoBtn = document.getElementById("btn-dev-auto");
+  if (devAutoBtn) {
+    devAutoBtn.addEventListener("click", () => {
+      state.devicesAutoRefresh = !state.devicesAutoRefresh;
+      state.devicesAutoInitialized = true;
+      syncAutoRefreshTimers();
+      render();
+    });
+  }
+  const devRefresh = document.getElementById("btn-dev-refresh");
+  if (devRefresh) {
+    devRefresh.addEventListener("click", () => {
+      const profile = state.payload?.kind === "devices" ? state.payload.active_profile : undefined;
+      void runDevicesRefresh(profile);
+    });
+  }
+  const navDevices = document.getElementById("btn-nav-devices");
+  if (navDevices) {
+    navDevices.addEventListener("click", () => {
+      void runDevicesRefresh();
+    });
+  }
+  document.querySelectorAll<HTMLButtonElement>("[data-dev-profile]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.devProfile || undefined;
+      void runDevicesRefresh(next);
+    });
+  });
+  const devSearch = document.getElementById("dev-search") as HTMLInputElement | null;
+  if (devSearch) {
+    devSearch.addEventListener("input", () => {
+      state.devSearch = devSearch.value;
+      render();
+    });
+  }
+  document.querySelectorAll<HTMLButtonElement>("[data-dev-status]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.devStatusFilter = (btn.dataset.devStatus as ViewState["devStatusFilter"]) || "all";
+      render();
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-dev-tag]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tag = btn.dataset.devTag || "";
+      state.devSearch = state.devSearch.toLowerCase() === tag.toLowerCase() ? "" : tag;
+      render();
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-toggle-tools]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const name = btn.dataset.toggleTools || "";
+      state.expandedTools[name] = !state.expandedTools[name];
+      render();
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-attach-host]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      void attachHostContext(btn.dataset.attachHost || "");
+    });
+  });
+
+  // Jobs list view bindings
+  const jobsAutoBtn = document.getElementById("btn-jobs-auto");
+  if (jobsAutoBtn) {
+    jobsAutoBtn.addEventListener("click", () => {
+      state.jobsAutoRefresh = !state.jobsAutoRefresh;
+      state.jobsAutoInitialized = true;
+      syncAutoRefreshTimers();
+      render();
+    });
+  }
+  const jobHostSelect = document.getElementById("job-host-filter") as HTMLSelectElement | null;
+  if (jobHostSelect) {
+    jobHostSelect.addEventListener("change", () => {
+      state.jobHostFilter = jobHostSelect.value || "all";
+      render();
+    });
+  }
+  const jobSearch = document.getElementById("job-search") as HTMLInputElement | null;
+  if (jobSearch) {
+    jobSearch.addEventListener("input", () => {
+      state.jobSearch = jobSearch.value;
+      render();
+    });
+  }
+  document.querySelectorAll<HTMLButtonElement>("[data-job-status]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.jobStatusFilter = (btn.dataset.jobStatus as ViewState["jobStatusFilter"]) || "all";
+      render();
+    });
+  });
 }
 
 function applyToolResult(result: {
@@ -768,6 +1345,21 @@ function applyToolResult(result: {
     state.fallbackText = result.content?.map((c) => c.text || "").join("\n") || "(empty response)";
   }
   state.streamTab = "auto";
+  if (state.payload?.kind === "devices" && !state.devicesAutoInitialized) {
+    state.devicesAutoInitialized = true;
+    if (state.payload.auto_refresh) {
+      state.devicesAutoRefresh = true;
+    }
+  }
+  if (state.payload?.kind === "jobs_list" && !state.jobsAutoInitialized) {
+    state.jobsAutoInitialized = true;
+    if (state.payload.auto_refresh) {
+      state.jobsAutoRefresh = true;
+    }
+  }
+  if (state.payload?.kind !== "jobs_list" && state.payload?.kind !== "devices") {
+    stopAutoRefreshTimers();
+  }
   if (state.payload?.kind === "fanout" && state.payload.results.length === 1) {
     state.fanoutTab = state.payload.results[0].node_name;
   } else {
@@ -785,6 +1377,7 @@ app.ontoolinput = ({ arguments: args }) => {
 
 app.ontoolresult = (result) => {
   applyToolResult(result);
+  syncAutoRefreshTimers();
   render();
 };
 
@@ -801,10 +1394,13 @@ app.onhostcontextchanged = (ctx) => {
 async function init() {
   render();
   await app.connect();
-  canCallTools = Boolean(app.getHostCapabilities()?.serverTools);
+  const caps = app.getHostCapabilities();
+  canCallTools = Boolean(caps?.serverTools);
+  canUpdateContext = Boolean(caps?.updateModelContext);
   const ctx = app.getHostContext();
   if (ctx?.theme) applyDocumentTheme(ctx.theme);
   if (ctx?.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
+  syncAutoRefreshTimers();
   render();
 }
 

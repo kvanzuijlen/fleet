@@ -617,27 +617,83 @@ func TestMCPRunCommandRemoteCWDAsyncJobsAndFanOut(t *testing.T) {
 
 	listResp := call(1, "tools/list", nil)
 	if !strings.Contains(string(listResp.Result), `"manage_jobs"`) ||
+		!strings.Contains(string(listResp.Result), `"open_fleet_devices"`) ||
+		!strings.Contains(string(listResp.Result), `"open_fleet_jobs"`) ||
 		!strings.Contains(string(listResp.Result), `"remote_cwd"`) ||
 		!strings.Contains(string(listResp.Result), `"detach_after_sec"`) ||
-		!strings.Contains(string(listResp.Result), terminalAppURI) {
-		t.Fatalf("tools/list missing new capabilities or MCP App URI: %s", string(listResp.Result))
+		!strings.Contains(string(listResp.Result), terminalAppURI) ||
+		!strings.Contains(string(listResp.Result), devicesAppURI) ||
+		!strings.Contains(string(listResp.Result), jobsAppURI) ||
+		!strings.Contains(string(listResp.Result), `"aux_pane"`) ||
+		!strings.Contains(string(listResp.Result), `"global"`) {
+		t.Fatalf("tools/list missing new capabilities or MCP App URIs: %s", string(listResp.Result))
+	}
+
+	// list_devices and manage_jobs are inline MCP Apps (no entrypoints),
+	// while open_fleet_devices and open_fleet_jobs carry aux_pane + global entrypoints.
+	var toolsListParsed struct {
+		Tools []struct {
+			Name string         `json:"name"`
+			Meta map[string]any `json:"_meta"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(listResp.Result, &toolsListParsed); err != nil {
+		t.Fatalf("unmarshal tools/list: %v", err)
+	}
+	for _, tl := range toolsListParsed.Tools {
+		switch tl.Name {
+		case "list_devices", "manage_jobs":
+			if _, hasAGY := tl.Meta["com.google.antigravity/ui"]; hasAGY {
+				t.Errorf("%s should render inline without entrypoints, got _meta=%+v", tl.Name, tl.Meta)
+			}
+		case "open_fleet_devices", "open_fleet_jobs":
+			if _, hasAGY := tl.Meta["com.google.antigravity/ui"]; !hasAGY {
+				t.Errorf("%s missing com.google.antigravity/ui entrypoints, got _meta=%+v", tl.Name, tl.Meta)
+			}
+		}
 	}
 
 	resListResp := call(101, "resources/list", nil)
-	if !strings.Contains(string(resListResp.Result), terminalAppURI) || !strings.Contains(string(resListResp.Result), terminalAppMIME) {
-		t.Fatalf("resources/list missing terminal MCP App: %s", string(resListResp.Result))
+	for _, wantURI := range []string{terminalAppURI, devicesAppURI, jobsAppURI} {
+		if !strings.Contains(string(resListResp.Result), wantURI) || !strings.Contains(string(resListResp.Result), terminalAppMIME) {
+			t.Fatalf("resources/list missing %s MCP App: %s", wantURI, string(resListResp.Result))
+		}
 	}
-	resReadResp := call(102, "resources/read", map[string]any{"uri": terminalAppURI})
-	var readParsed struct {
-		Contents []struct {
-			URI      string `json:"uri"`
-			MimeType string `json:"mimeType"`
-			Text     string `json:"text"`
-		} `json:"contents"`
+	for i, uri := range []string{terminalAppURI, devicesAppURI, jobsAppURI} {
+		resReadResp := call(102+i, "resources/read", map[string]any{"uri": uri})
+		var readParsed struct {
+			Contents []struct {
+				URI      string `json:"uri"`
+				MimeType string `json:"mimeType"`
+				Text     string `json:"text"`
+			} `json:"contents"`
+		}
+		if err := json.Unmarshal(resReadResp.Result, &readParsed); err != nil || len(readParsed.Contents) != 1 ||
+			readParsed.Contents[0].URI != uri ||
+			readParsed.Contents[0].MimeType != terminalAppMIME || !strings.Contains(readParsed.Contents[0].Text, "<!doctype html>") {
+			t.Fatalf("resources/read(%s) returned invalid MCP App HTML: %s", uri, string(resReadResp.Result))
+		}
 	}
-	if err := json.Unmarshal(resReadResp.Result, &readParsed); err != nil || len(readParsed.Contents) != 1 ||
-		readParsed.Contents[0].MimeType != terminalAppMIME || !strings.Contains(readParsed.Contents[0].Text, "<!doctype html>") {
-		t.Fatalf("resources/read returned invalid MCP App HTML: %s", string(resReadResp.Result))
+
+	// list_devices returns both JSON text content and structuredContent(kind="devices").
+	devResp := call(106, "tools/call", map[string]any{
+		"name":      "list_devices",
+		"arguments": map[string]any{},
+	})
+	var devEnvelope struct {
+		Content []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+		StructuredContent struct {
+			Kind    string       `json:"kind"`
+			Devices []fleet.Node `json:"devices"`
+		} `json:"structuredContent"`
+	}
+	if err := json.Unmarshal(devResp.Result, &devEnvelope); err != nil {
+		t.Fatalf("unmarshal list_devices result: %v (%s)", err, string(devResp.Result))
+	}
+	if devEnvelope.StructuredContent.Kind != "devices" || len(devEnvelope.StructuredContent.Devices) == 0 {
+		t.Fatalf("unexpected list_devices structuredContent: %+v", devEnvelope.StructuredContent)
 	}
 
 	// 2. run_command with remote_cwd + CR progress folding -> clean unescaped plain text + structuredContent.

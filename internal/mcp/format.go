@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/kvanzuijlen/fleet/internal/daemon"
 	"github.com/kvanzuijlen/fleet/internal/fleet"
@@ -380,12 +381,47 @@ func buildJobStructured(action string, info fleet.JobInfo) map[string]any {
 	return out
 }
 
-func buildJobsListStructured(jobs []fleet.JobInfo) map[string]any {
+func buildJobsListStructured(jobs []fleet.JobInfo, hostFilter, profile string, autoRefresh bool) map[string]any {
 	if jobs == nil {
 		jobs = []fleet.JobInfo{}
 	}
-	return map[string]any{
-		"kind": "jobs_list",
-		"jobs": jobs,
+	out := map[string]any{
+		"kind":       "jobs_list",
+		"jobs":       jobs,
+		"updated_at": time.Now().UTC().Format(time.RFC3339),
 	}
+	if strings.TrimSpace(hostFilter) != "" {
+		out["host_filter"] = strings.TrimSpace(hostFilter)
+	}
+	if strings.TrimSpace(profile) != "" {
+		out["profile"] = strings.TrimSpace(profile)
+	}
+	if autoRefresh {
+		out["auto_refresh"] = true
+	}
+	return out
+}
+
+func buildDevicesStructured(nodes []fleet.Node, activeProfile string, availProfiles []string, profilePinned bool, routingContext, defaultHost string, samplingUsed, autoRefresh bool) map[string]any {
+	if nodes == nil {
+		nodes = []fleet.Node{}
+	}
+	if availProfiles == nil {
+		availProfiles = []string{}
+	}
+	out := map[string]any{
+		"kind":               "devices",
+		"devices":            nodes,
+		"active_profile":     activeProfile,
+		"available_profiles": availProfiles,
+		"profile_pinned":     profilePinned,
+		"context":            routingContext,
+		"default_host":       defaultHost,
+		"mcp_sampling_used":  samplingUsed,
+		"updated_at":         time.Now().UTC().Format(time.RFC3339),
+	}
+	if autoRefresh {
+		out["auto_refresh"] = true
+	}
+	return out
 }
