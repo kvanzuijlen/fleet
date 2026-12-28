@@ -9,7 +9,7 @@
       "name": "fleet",
       "source": "./",
       "description": "Cross-host AI device fleet router, executor, and MCP/transcript sync for macOS and Linux machines.",
-      "version": "0.1.0"
+      "version": "0.2.0"
     }
   ]
 }
