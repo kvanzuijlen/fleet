@@ -11,7 +11,8 @@ RUN apk add --no-cache \
     git \
     jq \
     openssh-client \
-    python3
+    python3 \
+    sqlite
 
 COPY config.yaml /tmp/fleet-config.yaml
 COPY bin/ /tmp/fleet-bins/
@@ -43,6 +44,6 @@ RUN set -euo pipefail; \
 COPY run.sh /opt/run.sh
 RUN chmod 0755 /opt/run.sh
 
-WORKDIR /config
+WORKDIR /data
 
 CMD ["/opt/run.sh"]

@@ -14,8 +14,6 @@ ports:
   7420/tcp: 7420
 ports_description:
   7420/tcp: Fleet RPC & Streamable HTTP MCP (/mcp)
-map:
-  - config:rw
 ingress: true
 ingress_port: 7420
 panel_icon: mdi:server-network
