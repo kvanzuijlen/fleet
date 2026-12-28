@@ -864,3 +864,154 @@ func TestMCPRunCommandRemoteCWDAsyncJobsAndFanOut(t *testing.T) {
 
 	_ = inW.Close()
 }
+
+func TestMCPRunCommandNonZeroExitNotToolError(t *testing.T) {
+	withMockTransport(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/manifest":
+			_ = json.NewEncoder(w).Encode(fleet.CapabilityManifest{
+				Name: "broken-peer", OS: "linux", Arch: "amd64",
+			})
+		default:
+			http.Error(w, "daemon exec unavailable", http.StatusInternalServerError)
+		}
+	}))
+
+	cfg := config.Default()
+	cfg.NodeName = "local-mac"
+	cfg.Tags = []string{"homelab"}
+	cfg.Daemon.WorkRoot = t.TempDir()
+	cfg.Peers = []config.PeerConfig{
+		{Name: "broken-peer", Transport: "lan", Address: "http://broken-peer.local:7420", Tags: []string{"broken"}},
+	}
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	srv, err := NewServerWithOptions(cfg, Options{}, inR, outW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = srv.Serve(ctx) }()
+
+	dec := json.NewDecoder(outR)
+	call := func(id int, method string, params any) rpcMessage {
+		raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+		_, _ = inW.Write(append(raw, '\n'))
+		for {
+			var resp rpcMessage
+			if err := dec.Decode(&resp); err != nil {
+				t.Fatalf("decode resp %d: %v", id, err)
+			}
+			if len(resp.ID) == 0 && resp.Method != "" {
+				continue
+			}
+			return resp
+		}
+	}
+
+	_ = call(1, "initialize", map[string]any{"capabilities": map[string]any{}})
+
+	// 1. Single-host command exiting non-zero must return isError: false with exit_code & output intact
+	//    so MCP App hosts render ui://fleet/terminal.html instead of hiding output behind an error card.
+	nonZeroResp := call(2, "tools/call", map[string]any{
+		"name": "run_command",
+		"arguments": map[string]any{
+			"host":    "local-mac",
+			"no_sync": true,
+			"command": "echo partial-stdout; echo some-stderr >&2; exit 7",
+		},
+	})
+	var runEnv struct {
+		Content []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+		StructuredContent struct {
+			Kind       string `json:"kind"`
+			ExecResult *struct {
+				ExitCode int    `json:"exit_code"`
+				Stdout   string `json:"stdout"`
+				Stderr   string `json:"stderr"`
+			} `json:"exec_result"`
+		} `json:"structuredContent"`
+		IsError bool `json:"isError"`
+	}
+	if err := json.Unmarshal(nonZeroResp.Result, &runEnv); err != nil {
+		t.Fatalf("unmarshal non-zero run_command: %v (%s)", err, string(nonZeroResp.Result))
+	}
+	if runEnv.IsError {
+		t.Fatalf("expected isError:false for non-zero exit command so terminal MCP App mounts, got: %s", string(nonZeroResp.Result))
+	}
+	if runEnv.StructuredContent.Kind != "run" || runEnv.StructuredContent.ExecResult == nil || runEnv.StructuredContent.ExecResult.ExitCode != 7 {
+		t.Fatalf("unexpected structuredContent for exit 7: %+v", runEnv.StructuredContent)
+	}
+	if len(runEnv.Content) == 0 || !strings.Contains(runEnv.Content[0].Text, "exit=7") ||
+		!strings.Contains(runEnv.Content[0].Text, "partial-stdout") ||
+		!strings.Contains(runEnv.Content[0].Text, "some-stderr") {
+		t.Fatalf("missing exit code or output in text content: %+v", runEnv.Content)
+	}
+
+	// 2. Fan-out command exiting non-zero must also return isError: false.
+	fanNonZero := call(3, "tools/call", map[string]any{
+		"name": "run_command",
+		"arguments": map[string]any{
+			"tags":    []string{"homelab"},
+			"no_sync": true,
+			"command": "echo fan-partial; exit 3",
+		},
+	})
+	var fanEnv struct {
+		StructuredContent struct {
+			Kind string `json:"kind"`
+		} `json:"structuredContent"`
+		IsError bool `json:"isError"`
+	}
+	if err := json.Unmarshal(fanNonZero.Result, &fanEnv); err != nil {
+		t.Fatalf("unmarshal fan-out non-zero: %v (%s)", err, string(fanNonZero.Result))
+	}
+	if fanEnv.IsError || fanEnv.StructuredContent.Kind != "fanout" {
+		t.Fatalf("expected isError:false and kind=fanout for non-zero fan-out, got: %s", string(fanNonZero.Result))
+	}
+
+	// 3. Single-host transport/daemon failure must still return isError: true.
+	errResp := call(4, "tools/call", map[string]any{
+		"name": "run_command",
+		"arguments": map[string]any{
+			"host":    "broken-peer",
+			"no_sync": true,
+			"command": "echo hi",
+		},
+	})
+	if !strings.Contains(string(errResp.Result), `"isError":true`) {
+		t.Fatalf("expected isError:true for daemon transport failure, got: %s", string(errResp.Result))
+	}
+
+	// 4. Fan-out where every target fails transport must return isError: true,
+	//    while partial fan-out (one executed, one transport error) returns isError: false.
+	fanAllErr := call(5, "tools/call", map[string]any{
+		"name": "run_command",
+		"arguments": map[string]any{
+			"hosts":   []string{"broken-peer"},
+			"no_sync": true,
+			"command": "echo hi",
+		},
+	})
+	if !strings.Contains(string(fanAllErr.Result), `"isError":true`) {
+		t.Fatalf("expected isError:true when all fan-out targets fail transport, got: %s", string(fanAllErr.Result))
+	}
+
+	fanPartial := call(6, "tools/call", map[string]any{
+		"name": "run_command",
+		"arguments": map[string]any{
+			"hosts":   []string{"local-mac", "broken-peer"},
+			"no_sync": true,
+			"command": "echo partial-ok; exit 2",
+		},
+	})
+	if !strings.Contains(string(fanPartial.Result), `"isError":false`) || !strings.Contains(string(fanPartial.Result), "partial-ok") {
+		t.Fatalf("expected isError:false for partial fan-out so terminal tabs render, got: %s", string(fanPartial.Result))
+	}
+
+	_ = inW.Close()
+}

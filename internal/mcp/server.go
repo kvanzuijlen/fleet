@@ -839,21 +839,21 @@ func (s *Server) handleToolsCall(ctx context.Context, msg rpcMessage) {
 				s.sendToolText(msg.ID, "run_command fan-out error: "+err.Error(), true)
 				return
 			}
-			anyErr := false
+			allTransportErr := len(fanRes) > 0
 			for _, fr := range fanRes {
 				if fr.Result != nil && fr.Result.Job != nil && fr.Result.Job.Status == fleet.JobRunning {
 					s.watchJobCompletion(cfg, fr.Result.Job.NodeName, fr.Result.Job.ID)
 				}
-				if fr.Error != "" || (fr.Result != nil && fr.Result.ExecResult != nil && fr.Result.ExecResult.ExitCode != 0) {
-					anyErr = true
+				if fr.Error == "" {
+					allTransportErr = false
 				}
 			}
 			structured := buildFanOutStructured(args.Command, strings.TrimSpace(args.RemoteCWD), fanRes)
 			if strings.EqualFold(strings.TrimSpace(args.Format), "json") {
 				data, _ := json.MarshalIndent(map[string]any{"results": fanRes}, "", "  ")
-				s.sendToolResult(msg.ID, string(data), structured, anyErr)
+				s.sendToolResult(msg.ID, string(data), structured, allTransportErr)
 			} else {
-				s.sendToolResult(msg.ID, formatFanOutText(fanRes), structured, anyErr)
+				s.sendToolResult(msg.ID, formatFanOutText(fanRes), structured, allTransportErr)
 			}
 			return
 		}
@@ -866,13 +866,15 @@ func (s *Server) handleToolsCall(ctx context.Context, msg rpcMessage) {
 		if res.Job != nil && res.Job.Status == fleet.JobRunning {
 			s.watchJobCompletion(cfg, res.Job.NodeName, res.Job.ID)
 		}
-		isErr := res.ExecResult != nil && res.ExecResult.ExitCode != 0
+		// Return isError: false whenever the remote command actually executed so MCP App
+		// hosts (e.g. Antigravity) mount ui://fleet/terminal.html and display the non-zero
+		// exit badge + stdout/stderr instead of replacing the card with a generic tool error.
 		structured := buildRunStructured(args.Command, strings.TrimSpace(args.RemoteCWD), &res)
 		if strings.EqualFold(strings.TrimSpace(args.Format), "json") {
 			data, _ := json.MarshalIndent(res, "", "  ")
-			s.sendToolResult(msg.ID, string(data), structured, isErr)
+			s.sendToolResult(msg.ID, string(data), structured, false)
 		} else {
-			s.sendToolResult(msg.ID, formatRunResultText(&res), structured, isErr)
+			s.sendToolResult(msg.ID, formatRunResultText(&res), structured, false)
 		}
 
 	case "manage_jobs", "open_fleet_jobs":
