@@ -161,6 +161,7 @@ interface ViewState {
   filter: string;
   showFilter: boolean;
   cmdExpanded: boolean;
+  cmdCopied: boolean;
   copied: boolean;
   busyAction: string | null;
   actionErr: string | null;
@@ -192,6 +193,7 @@ const state: ViewState = {
   filter: "",
   showFilter: false,
   cmdExpanded: false,
+  cmdCopied: false,
   copied: false,
   busyAction: null,
   actionErr: null,
@@ -460,14 +462,29 @@ function renderStatusPill(status: string, exitCode?: number): string {
   return `<span class="pill pill-ok"><span class="dot"></span>exit ${exitCode ?? 0}</span>`;
 }
 
+function getCurrentCommand(): string {
+  const p = state.payload;
+  if (!p) return "";
+  if (p.kind === "run") return p.command || p.job?.command || "";
+  if (p.kind === "fanout") return p.command || "";
+  if (p.kind === "job") return p.job.command || "";
+  return "";
+}
+
 function renderCmdBar(command?: string, cwd?: string): string {
   if (!command) return "";
+  const lines = command.split(/\r?\n/);
+  const isLong = lines.length > 4 || command.length > 260;
   const cwdBadge = cwd ? `<span class="pill pill-muted mono" title="Remote CWD">${esc(cwd)}</span>` : "";
+  const toggleBtn = isLong
+    ? `<button class="cmd-action" id="cmd-toggle">${state.cmdExpanded ? "Collapse" : lines.length > 1 ? `Show all (${lines.length} lines)` : "Show all"}</button>`
+    : "";
+  const copyBtn = `<button class="cmd-action" id="btn-copy-cmd">${state.cmdCopied ? "Copied" : "Copy cmd"}</button>`;
   return `
     <div class="cmdbar">
       <span class="prompt">$</span>
-      <pre class="cmdtext${state.cmdExpanded ? " expanded" : ""}" id="cmd-toggle" title="Click to expand/collapse">${esc(command)}</pre>
-      ${cwdBadge}
+      <pre class="cmdtext${isLong ? " is-long" : ""}${state.cmdExpanded ? " expanded" : ""}">${esc(command)}</pre>
+      <div class="cmd-controls">${cwdBadge}${toggleBtn}${copyBtn}</div>
     </div>`;
 }
 
@@ -930,8 +947,9 @@ function renderJobsList(p: JobsListPayload): string {
           ${isRun ? `<button class="btn btn-sm btn-subtle" data-job-action="wait" data-host="${esc(j.node_name)}" data-job-id="${esc(j.id)}" ${state.busyAction ? "disabled" : ""}>Wait</button>` : ""}
           ${isRun ? `<button class="btn btn-sm btn-danger" data-job-action="cancel" data-host="${esc(j.node_name)}" data-job-id="${esc(j.id)}" ${state.busyAction ? "disabled" : ""}>Cancel</button>` : ""}`
         : "";
+      const compactCmd = (j.command || "").replace(/\s+/g, " ").trim();
       return `
-        <div class="job-item">
+        <div class="job-item${canCallTools ? " clickable" : ""}"${canCallTools ? ` data-open-job-host="${esc(j.node_name)}" data-open-job-id="${esc(j.id)}"` : ""}>
           <div class="job-item-top">
             <div class="meta-row">
               <span class="pill pill-host">${esc(j.node_name)}</span>
@@ -941,7 +959,7 @@ function renderJobsList(p: JobsListPayload): string {
             </div>
             <div class="actions-row">${actions}</div>
           </div>
-          ${j.command ? `<div class="job-item-cmd" title="${esc(j.command)}"><span class="prompt">$</span><span>${esc(j.command)}</span></div>` : ""}
+          ${compactCmd ? `<div class="job-item-cmd" title="${esc(j.command || "")}"><span class="prompt">$</span><span class="job-item-cmd-text">${esc(compactCmd)}</span></div>` : ""}
           ${j.remote_cwd ? `<div class="job-item-cwd">cwd: ${esc(j.remote_cwd)}</div>` : ""}
           ${j.error ? `<div class="notice notice-err" style="border-radius:6px;border:none;padding:4px 8px;">${esc(j.error)}</div>` : ""}
         </div>`;
@@ -1207,6 +1225,31 @@ function bindEvents() {
       render();
     });
   }
+  const copyCmdBtn = document.getElementById("btn-copy-cmd");
+  if (copyCmdBtn) {
+    copyCmdBtn.addEventListener("click", async () => {
+      const cmd = getCurrentCommand();
+      if (!cmd) return;
+      try {
+        await navigator.clipboard.writeText(cmd);
+        state.cmdCopied = true;
+        render();
+        setTimeout(() => {
+          state.cmdCopied = false;
+          render();
+        }, 1200);
+      } catch {
+        // Ignore clipboard denial in restricted iframes.
+      }
+    });
+  }
+  document.querySelectorAll<HTMLElement>("[data-open-job-id]").forEach((card) => {
+    card.addEventListener("click", (e) => {
+      if ((e.target as HTMLElement | null)?.closest("button")) return;
+      if (state.busyAction) return;
+      void runJobAction("status", card.dataset.openJobHost || "", card.dataset.openJobId || "");
+    });
+  });
   const filterInput = document.getElementById("filter-input") as HTMLInputElement | null;
   if (filterInput) {
     filterInput.addEventListener("input", () => {
@@ -1225,6 +1268,8 @@ function bindEvents() {
     btn.addEventListener("click", () => {
       state.fanoutTab = btn.dataset.fanout || "all";
       state.streamTab = "auto";
+  state.cmdExpanded = false;
+  state.cmdCopied = false;
       render();
     });
   });
@@ -1345,6 +1390,8 @@ function applyToolResult(result: {
     state.fallbackText = result.content?.map((c) => c.text || "").join("\n") || "(empty response)";
   }
   state.streamTab = "auto";
+  state.cmdExpanded = false;
+  state.cmdCopied = false;
   if (state.payload?.kind === "devices" && !state.devicesAutoInitialized) {
     state.devicesAutoInitialized = true;
     if (state.payload.auto_refresh) {

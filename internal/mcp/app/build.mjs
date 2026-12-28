@@ -413,8 +413,10 @@ html, body {
   gap: 8px;
   padding: 8px 16px;
   background: var(--md-surface-lowest);
+  border-bottom: 1px solid color-mix(in srgb, var(--md-outline-variant) 40%, transparent);
   font-family: var(--font-mono);
   font-size: 11.5px;
+  line-height: 1.5;
   color: var(--md-on-surface-variant);
 }
 .cmdbar .prompt { color: var(--md-primary); user-select: none; flex-shrink: 0; font-weight: 600; }
@@ -425,11 +427,35 @@ html, body {
   flex: 1;
   min-width: 0;
   color: var(--md-on-surface);
-  max-height: 2.9em;
-  overflow: hidden;
-  cursor: pointer;
+  overflow: auto;
 }
-.cmdbar .cmdtext.expanded { max-height: none; }
+.cmdbar .cmdtext.is-long { max-height: 7.5em; }
+.cmdbar .cmdtext.is-long.expanded { max-height: 360px; }
+.cmd-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+.cmd-action {
+  appearance: none;
+  border: 1px solid var(--md-outline-variant);
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  border-radius: var(--md-shape-sm);
+  height: 22px;
+  padding: 0 8px;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.cmd-action:hover {
+  color: var(--md-on-surface);
+  border-color: var(--md-primary);
+}
 
 .subbar {
   display: flex;
@@ -720,6 +746,7 @@ html, body {
   gap: 7px;
   transition: background-color 150ms var(--md-motion);
 }
+.job-item.clickable { cursor: pointer; }
 .job-item:hover { background: var(--md-surface-highest); }
 .job-item-top {
   display: flex;
@@ -735,7 +762,15 @@ html, body {
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--md-on-surface);
+  min-width: 0;
+}
+.job-item-cmd-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   word-break: break-word;
+  min-width: 0;
 }
 .job-item-cmd .prompt { color: var(--md-primary); font-weight: 600; user-select: none; }
 .job-item-cwd {
