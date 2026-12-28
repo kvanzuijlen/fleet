@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.2.0](https://github.com/kvanzuijlen/fleet/compare/v0.1.0...v0.2.0) (2026-12-28)
+
+
+### Features
+
+* **daemon:** add local user service management (install, uninstall, status) ([7b5a59d](https://github.com/kvanzuijlen/fleet/commit/7b5a59dfb735a208efdfea6cedc199c756ddb809))
+* **ha-addon:** add AppArmor profile and least-privilege hardening for 8/8 rating ([82725f8](https://github.com/kvanzuijlen/fleet/commit/82725f86b4be450809b6d9d24d3d414e13d4af23))
+* **mcp:** add Material You MCP Apps for devices and jobs with side-pane entrypoints ([8d0373a](https://github.com/kvanzuijlen/fleet/commit/8d0373a59bf1409bef713fcd9b4b219c719b5cfe))
+
+
+### Bug Fixes
+
+* **deps:** update dependency @modelcontextprotocol/ext-apps to v2 ([#13](https://github.com/kvanzuijlen/fleet/issues/13)) ([6abc010](https://github.com/kvanzuijlen/fleet/commit/6abc01051527ba41b625ab703f145d06aa0f9545))
+* **deps:** update go dependencies ([#12](https://github.com/kvanzuijlen/fleet/issues/12)) ([0fb9fcb](https://github.com/kvanzuijlen/fleet/commit/0fb9fcbb7ef805d8ed0ce4956c2a2db5e3a1dee8))
+* **mcp:** keep isError false on non-zero run_command exits ([f60598f](https://github.com/kvanzuijlen/fleet/commit/f60598fe8b4b81764976b50bdc51a49691af3929))
+
+
+### Performance
+
+* **sync:** cache file SHA-256 digests by stat metadata ([cf913e8](https://github.com/kvanzuijlen/fleet/commit/cf913e879d4800f6000dbabace584f458e53211e))
+
+
+### Documentation
+
+* document daemon service commands, interactive MCP Apps, and SQLite WAL safety ([885d310](https://github.com/kvanzuijlen/fleet/commit/885d3109cad5f649d69990b93ccff91d9819aeca))
+
 ## 0.1.0 (2026-12-27)
 
 
