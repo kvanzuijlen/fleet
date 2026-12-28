@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0](https://github.com/kvanzuijlen/fleet/compare/v0.2.0...v0.3.0) (2026-12-28)
+
+
+### Features
+
+* **mcp:** make job cards clickable and add command expand/copy controls ([60e5e96](https://github.com/kvanzuijlen/fleet/commit/60e5e96603fbac502610df684fa0b592cbcc3a00))
+* **ui:** show full job command with expand and copy in Fleet Hub ([9aa7383](https://github.com/kvanzuijlen/fleet/commit/9aa738327d15f0dc278ae99711848aec130d77d1))
+
 ## [0.2.0](https://github.com/kvanzuijlen/fleet/compare/v0.1.0...v0.2.0) (2026-12-28)
 
 
