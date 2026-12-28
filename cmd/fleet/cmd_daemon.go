@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -266,5 +267,139 @@ func newDaemonCmd(cfgPath *string) *cobra.Command {
 	cmd.Flags().BoolVar(&insecureNoAuth, "insecure-no-auth", false, "allow unauthenticated daemon HTTP access on non-loopback interfaces (unsafe)")
 	cmd.Flags().StringVar(&syncInterval, "sync-transcripts", "", "optional periodic transcript sync interval (e.g. 5m)")
 	cmd.Flags().StringVar(&role, "role", "", "optional node role: 'worker' (default) or 'hub' (relay/dashboard excluded from auto-routing and MCP/skills sync)")
+
+	cmd.AddCommand(
+		newDaemonInstallCmd(cfgPath),
+		newDaemonUninstallCmd(),
+		newDaemonStatusCmd(),
+	)
+	return cmd
+}
+
+func newDaemonInstallCmd(cfgPath *string) *cobra.Command {
+	var opts daemon.ServiceInstallOptions
+	cmd := &cobra.Command{
+		Use:   "install",
+		Short: "Install and start `fleet daemon` as a persistent user background service (launchd on macOS, systemd --user on Linux)",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if cmd.Root().PersistentFlags().Changed("config") {
+				opts.ConfigPath = strings.TrimSpace(*cfgPath)
+			}
+			if opts.TSControlURL != "" {
+				validURL, err := transport.ValidateControlURL(opts.TSControlURL)
+				if err != nil {
+					return err
+				}
+				opts.TSControlURL = validURL
+				opts.EnableTSNet = true
+			}
+			if opts.Role != "" {
+				r := strings.ToLower(strings.TrimSpace(opts.Role))
+				if r != "worker" && r != "hub" {
+					return fmt.Errorf("invalid --role %q (expected 'worker' or 'hub')", opts.Role)
+				}
+				opts.Role = r
+			}
+			if opts.SyncTranscripts != "" {
+				d, err := time.ParseDuration(opts.SyncTranscripts)
+				if err != nil || d <= 0 {
+					return fmt.Errorf("invalid --sync-transcripts %q: must be a positive duration (e.g. 5m)", opts.SyncTranscripts)
+				}
+			}
+			mgr, err := daemon.NewServiceManager()
+			if err != nil {
+				return err
+			}
+			st, err := mgr.Install(cmd.Context(), opts)
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			fmt.Fprintf(out, "Installed and started fleet daemon (%s: %s)\n", st.Manager, st.ServiceName)
+			fmt.Fprintf(out, "  Unit:   %s\n", st.UnitPath)
+			if st.LogPath != "" {
+				fmt.Fprintf(out, "  Log:    %s\n", st.LogPath)
+			}
+			fmt.Fprintf(out, "  State:  %s", st.State)
+			if st.PID > 0 {
+				fmt.Fprintf(out, " (pid %d)", st.PID)
+			}
+			fmt.Fprintln(out)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&opts.BinaryPath, "binary", "", "path to fleet binary (defaults to current executable)")
+	cmd.Flags().StringVar(&opts.ListenAddr, "listen", "", "HTTP listen address (overrides config)")
+	cmd.Flags().StringVar(&opts.AdvertiseAddr, "advertise", "", "address advertised in LAN UDP beacons")
+	cmd.Flags().BoolVar(&opts.EnableTSNet, "tsnet", false, "enable embedded Tailscale/Headscale tsnet listener")
+	cmd.Flags().StringVar(&opts.TSControlURL, "tsnet-control-url", "", "optional self-hosted Headscale control server URL")
+	cmd.Flags().BoolVar(&opts.EnableIroh, "iroh", false, "expose daemon over pure-P2P QUIC using iroh (dumbpipe)")
+	cmd.Flags().BoolVar(&opts.EnableIngress, "ingress", false, "allow loopback / HA Ingress access to dashboard UI without Bearer token")
+	cmd.Flags().StringVar(&opts.SyncTranscripts, "sync-transcripts", "", "optional periodic transcript sync interval (e.g. 5m)")
+	cmd.Flags().StringVar(&opts.Role, "role", "", "optional node role: 'worker' (default) or 'hub'")
+	return cmd
+}
+
+func newDaemonUninstallCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "uninstall",
+		Short: "Stop and remove the user background `fleet daemon` service",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			mgr, err := daemon.NewServiceManager()
+			if err != nil {
+				return err
+			}
+			st, err := mgr.Uninstall(cmd.Context())
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Removed fleet daemon service (%s: %s)\n  Unit: %s\n", st.Manager, st.ServiceName, st.UnitPath)
+			return nil
+		},
+	}
+}
+
+func newDaemonStatusCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "status",
+		Short: "Show whether the user background `fleet daemon` service is installed and running",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			mgr, err := daemon.NewServiceManager()
+			if err != nil {
+				return err
+			}
+			st, err := mgr.Status(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				enc := json.NewEncoder(cmd.OutOrStdout())
+				enc.SetIndent("", "  ")
+				return enc.Encode(st)
+			}
+			out := cmd.OutOrStdout()
+			fmt.Fprintf(out, "Manager:   %s\n", st.Manager)
+			fmt.Fprintf(out, "Service:   %s\n", st.ServiceName)
+			fmt.Fprintf(out, "Installed: %v\n", st.Installed)
+			fmt.Fprintf(out, "Running:   %v\n", st.Running)
+			fmt.Fprintf(out, "State:     %s\n", st.State)
+			if st.PID > 0 {
+				fmt.Fprintf(out, "PID:       %d\n", st.PID)
+			}
+			fmt.Fprintf(out, "Unit:      %s\n", st.UnitPath)
+			if st.LogPath != "" {
+				fmt.Fprintf(out, "Log:       %s\n", st.LogPath)
+			}
+			if st.Detail != "" {
+				fmt.Fprintf(out, "Detail:    %s\n", st.Detail)
+			}
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "output status as JSON")
 	return cmd
 }
