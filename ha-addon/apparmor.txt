@@ -3,29 +3,73 @@
 profile fleet flags=(attach_disconnected,mediate_deleted) {
   #include <abstractions/base>
 
+  # Minimal capabilities required by S6-Overlay v3 (init, fix-attrs, s6-svscan)
+  # inside the unprivileged container namespace.
+  capability chown,
+  capability dac_override,
+  capability fowner,
+  capability fsetid,
+  capability kill,
+  capability setgid,
+  capability setuid,
+
   # Standard TCP/UDP networking (LAN RPC, Ingress, tsnet WireGuard/DERP),
-  # netlink (Go net.Interfaces / tsnet route monitor), and local Unix sockets.
+  # netlink (Go net.Interfaces / tsnet route monitor), and local Unix IPC (s6).
   network inet stream,
   network inet dgram,
   network inet6 stream,
   network inet6 dgram,
   network netlink raw,
-  network unix stream,
-  network unix dgram,
+  network unix,
   deny network packet,
 
-  # Allow clean process signaling within the container and shutdown from Supervisor.
-  signal (send, receive) peer=fleet,
-  signal (receive) set=(term, int, kill, hup),
+  # Allow process signaling within the container PID namespace and Supervisor shutdown.
+  signal (send, receive),
+
+  # S6-Overlay v3 init, supervision binaries, lifecycle scripts, and runtime state.
+  /init rix,
+  /package/ r,
+  /package/** rix,
+  /command/ r,
+  /command/** rix,
+  /etc/s6/ r,
+  /etc/s6/** rix,
+  /etc/s6-overlay/ r,
+  /etc/s6-overlay/** rix,
+  /etc/services.d/ r,
+  /etc/services.d/** rwix,
+  /etc/cont-init.d/ r,
+  /etc/cont-init.d/** rwix,
+  /etc/cont-finish.d/ r,
+  /etc/cont-finish.d/** rwix,
+  /etc/fix-attrs.d/ r,
+  /etc/fix-attrs.d/** r,
+  /usr/lib/bashio/ r,
+  /usr/lib/bashio/** rix,
+  /run/{,**} rwk,
+  /run/{s6,s6-rc*,service}/** rix,
+  /var/ r,
+  /var/run/{,**} rwk,
 
   # Entrypoint script, fleet binary, and Alpine helper utilities.
+  /opt/ r,
   /opt/run.sh rix,
-  /usr/local/bin/fleet rix,
+  /usr/ r,
+  /usr/local/bin/ r,
+  /usr/local/bin/** rix,
+  /bin/ r,
   /bin/** rix,
+  /usr/bin/ r,
   /usr/bin/** rix,
+  /sbin/ r,
   /sbin/** rix,
+  /usr/sbin/ r,
   /usr/sbin/** rix,
+  /usr/libexec/ r,
+  /usr/libexec/** rix,
+  /lib/ r,
   /lib/** mr,
+  /usr/lib/ r,
   /usr/lib/** mr,
 
   # Persistent Home Assistant app data volume and temporary staging files.
@@ -33,19 +77,23 @@ profile fleet flags=(attach_disconnected,mediate_deleted) {
   /data/** rwk,
   /tmp/ r,
   /tmp/** rwk,
+  /var/tmp/ r,
+  /var/tmp/** rwk,
 
   # Read-only runtime, TLS CA, timezone, DNS, and kernel/cgroup telemetry metadata.
   / r,
   /.dockerenv r,
+  /etc/ r,
   /etc/** r,
-  /run/** r,
+  /usr/share/ r,
   /usr/share/** r,
+  /proc/ r,
   /proc/** r,
-  /sys/devices/system/cpu/** r,
-  /sys/fs/cgroup/** r,
-  /sys/class/net/** r,
-  /sys/kernel/mm/transparent_hugepage/** r,
+  /sys/ r,
+  /sys/** r,
   /dev/null rw,
   /dev/zero r,
   /dev/urandom r,
+  /dev/random r,
+  /dev/tty rw,
 }
