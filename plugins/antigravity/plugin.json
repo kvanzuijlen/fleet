@@ -1,7 +1,7 @@
 {
   "name": "fleet",
   "displayName": "Fleet Cross-Host Router",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "logo": "assets/logo.svg",
   "description": "Route and execute commands across your macOS and Linux device fleet over LAN, SSH, embedded Tailscale (tsnet), or Iroh P2P, with automatic workspace sync, environment bootstrap, transcript sync, and MCP setup sync.",
   "author": {

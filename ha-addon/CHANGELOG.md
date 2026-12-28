@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/kvanzuijlen/fleet/compare/v0.3.0...v0.3.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **ha-addon:** allow s6-overlay v3 paths and capabilities in AppArmor profile ([b94e931](https://github.com/kvanzuijlen/fleet/commit/b94e9317c64519987647964411e5b5e6aaa3f2d0))
+
 ## [0.3.0](https://github.com/kvanzuijlen/fleet/compare/v0.2.0...v0.3.0) (2026-12-28)
 
 
