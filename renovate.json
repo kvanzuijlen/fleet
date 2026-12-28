@@ -20,5 +20,70 @@
       ],
       "datasourceTemplate": "docker"
     }
+  ],
+  "packageRules": [
+    {
+      "description": "Keep amd64 and aarch64 Home Assistant base images locked together",
+      "matchFileNames": [
+        "ha-addon/build.yaml"
+      ],
+      "groupName": "Home Assistant add-on base images",
+      "groupSlug": "ha-addon-base"
+    },
+    {
+      "description": "Group non-major Go module updates so go mod tidy runs once per batch",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Go dependencies",
+      "groupSlug": "go-deps"
+    },
+    {
+      "description": "Group non-major GitHub Actions and CI tooling version updates",
+      "matchFileNames": [
+        ".github/workflows/**"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "GitHub Actions & CI tooling",
+      "groupSlug": "github-actions-ci"
+    },
+    {
+      "description": "Group Zensical and docs Python toolchain updates separately from Go CI",
+      "matchFileNames": [
+        "docs/requirements.txt",
+        ".github/workflows/docs.yml"
+      ],
+      "matchDepNames": [
+        "zensical",
+        "python"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Documentation dependencies",
+      "groupSlug": "docs-deps"
+    },
+    {
+      "description": "Group non-major MCP App npm dependencies",
+      "matchFileNames": [
+        "internal/mcp/app/**"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "MCP App dependencies",
+      "groupSlug": "mcp-app-deps"
+    }
   ]
 }
