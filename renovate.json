@@ -4,6 +4,10 @@
     "config:best-practices",
     "customManagers:githubActionsVersions"
   ],
+  "postUpdateOptions": [
+    "gomodTidy",
+    "gomodUpdateImportPaths"
+  ],
   "customManagers": [
     {
       "customType": "regex",
