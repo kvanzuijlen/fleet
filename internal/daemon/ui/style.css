@@ -586,8 +586,82 @@ main.stale > section {
 }
 .banner a { color: inherit; font-weight: 500; text-decoration: underline; }
 
+.job-row {
+  cursor: pointer;
+  transition: background-color var(--md-sys-motion-short) ease;
+}
+.job-row:hover td {
+  background: var(--md-sys-color-surface-container-high);
+}
+.job-row.is-selected td {
+  background: color-mix(in srgb, var(--md-sys-color-primary-container) 35%, transparent);
+}
+.job-cmd-cell {
+  max-width: 420px;
+  word-break: break-word;
+}
+.job-panel-head {
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.job-panel-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font: var(--md-sys-typescale-body-medium);
+}
+.job-cmd-box {
+  margin-top: 10px;
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--md-sys-color-surface-container-lowest);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  overflow: hidden;
+}
+.job-cmd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--md-sys-color-surface-container-low);
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+}
+.job-cmd-label {
+  font: var(--md-sys-typescale-label-medium);
+  color: var(--md-sys-color-on-surface-variant);
+}
+.job-cmd-prompt {
+  color: var(--md-sys-color-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 600;
+}
+.job-cmd-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.job-cmd-pre {
+  margin: 0;
+  padding: 10px 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--md-sys-color-on-surface);
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow: auto;
+}
+.job-cmd-pre.is-long {
+  max-height: 112px;
+}
+.job-cmd-pre.is-long.expanded {
+  max-height: 460px;
+}
+
 .log-box {
-  margin-top: 12px;
+  margin-top: 10px;
   padding: 12px 16px;
   border-radius: var(--md-sys-shape-corner-medium);
   background: var(--md-sys-color-surface-container-lowest);

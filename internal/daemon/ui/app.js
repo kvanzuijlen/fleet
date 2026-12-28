@@ -103,6 +103,9 @@ function fmtDur(ms) {
   return Math.floor(ms / 60000) + "m" + Math.floor((ms % 60000) / 1000) + "s";
 }
 
+let selectedJobKey = "";
+let inspectedCommandText = "";
+
 function renderJobs(jobs) {
   const summary = document.getElementById("jobsSummary");
   const body = document.getElementById("jobsBody");
@@ -118,19 +121,21 @@ function renderJobs(jobs) {
   let rows = "";
   for (const j of list) {
     const cls = j.status === "running" ? "run" : (j.status === "completed" ? "ok" : (j.status === "cancelled" ? "warn" : "off"));
-    const cmd = String(j.command || "").replace(/\s+/g, " ");
-    const shortCmd = cmd.length > 56 ? (cmd.slice(0, 53) + "...") : cmd;
-    rows += '<tr>'
+    const cmd = String(j.command || "").replace(/\s+/g, " ").trim();
+    const shortCmd = cmd.length > 72 ? (cmd.slice(0, 69) + "...") : cmd;
+    const key = j.node_name + "\x00" + j.id;
+    const selectedCls = selectedJobKey === key ? " is-selected" : "";
+    rows += '<tr class="job-row' + selectedCls + '" data-host="' + esc(j.node_name) + '" data-id="' + esc(j.id) + '" onclick="inspectJob(this.dataset.host, this.dataset.id)">'
       + '<td class="nowrap"><code>' + esc(j.node_name) + '</code></td>'
       + '<td class="nowrap"><code>' + esc(j.id) + '</code></td>'
       + '<td class="nowrap">' + statusBadge(cls, j.status) + '</td>'
       + '<td class="num"><code>' + (j.exit_code ?? 0) + '</code></td>'
       + '<td class="num"><code>' + esc(fmtDur(j.duration_ms)) + '</code></td>'
-      + '<td title="' + esc(cmd) + '"><code>' + esc(shortCmd) + '</code></td>'
+      + '<td class="job-cmd-cell" title="' + esc(cmd) + '"><code>' + esc(shortCmd) + '</code></td>'
       + '<td class="nowrap">'
-      + '<button class="tonal btn-xs" data-host="' + esc(j.node_name) + '" data-id="' + esc(j.id) + '" onclick="inspectJob(this.dataset.host, this.dataset.id)">Logs</button> '
+      + '<button class="tonal btn-xs" data-host="' + esc(j.node_name) + '" data-id="' + esc(j.id) + '" onclick="event.stopPropagation(); inspectJob(this.dataset.host, this.dataset.id)">Logs</button> '
       + (j.status === "running"
-        ? '<button class="danger btn-xs" data-host="' + esc(j.node_name) + '" data-id="' + esc(j.id) + '" onclick="cancelJob(this.dataset.host, this.dataset.id)">Cancel</button>'
+        ? '<button class="danger btn-xs" data-host="' + esc(j.node_name) + '" data-id="' + esc(j.id) + '" onclick="event.stopPropagation(); cancelJob(this.dataset.host, this.dataset.id)">Cancel</button>'
         : '')
       + '</td>'
       + '</tr>';
@@ -138,7 +143,39 @@ function renderJobs(jobs) {
   body.innerHTML = '<div class="table-wrap"><table><thead><tr><th class="nowrap">Host</th><th class="nowrap">Job ID</th><th class="nowrap">Status</th><th class="num">Exit</th><th class="num">Duration</th><th>Command</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
 
+function closeJobPanel() {
+  selectedJobKey = "";
+  inspectedCommandText = "";
+  const panel = document.getElementById("jobLogPanel");
+  if (panel) panel.style.display = "none";
+  document.querySelectorAll("tr.job-row.is-selected").forEach(tr => tr.classList.remove("is-selected"));
+}
+
+async function copyInspectedCommand(btn) {
+  if (!inspectedCommandText) return;
+  try {
+    await navigator.clipboard.writeText(inspectedCommandText);
+    const prev = btn.textContent;
+    btn.textContent = "Copied";
+    setTimeout(() => { btn.textContent = prev; }, 1200);
+  } catch {
+    // Ignore clipboard denial in restricted contexts.
+  }
+}
+
+function toggleInspectedCommand(btn) {
+  const pre = document.getElementById("jobCmdPre");
+  if (!pre) return;
+  const expanded = pre.classList.toggle("expanded");
+  const lines = Number(btn.dataset.lines || 0);
+  btn.textContent = expanded ? "Collapse" : (lines > 1 ? ("Expand (" + lines + " lines)") : "Expand");
+}
+
 async function inspectJob(host, id) {
+  selectedJobKey = host + "\x00" + id;
+  document.querySelectorAll("tr.job-row").forEach(tr => {
+    tr.classList.toggle("is-selected", tr.dataset.host === host && tr.dataset.id === id);
+  });
   const panel = document.getElementById("jobLogPanel");
   panel.style.display = "block";
   panel.innerHTML = '<div class="empty">Loading logs for <code>' + esc(id) + '</code> on <code>' + esc(host) + '</code>...</div>';
@@ -146,14 +183,41 @@ async function inspectJob(host, id) {
     const resp = await fetch("./api/jobs/log?host=" + encodeURIComponent(host) + "&id=" + encodeURIComponent(id), { credentials: "same-origin" });
     if (!resp.ok) throw new Error(await resp.text());
     const j = await resp.json();
+    const cls = j.status === "running" ? "run" : (j.status === "completed" ? "ok" : (j.status === "cancelled" ? "warn" : "off"));
     const combined = [
       j.stdout ? j.stdout : "",
       j.stderr ? ("--- stderr ---\n" + j.stderr) : ""
     ].filter(Boolean).join("\n") || "(no output)";
-    panel.innerHTML = '<div class="row" style="margin-top:12px">'
-      + '<span><code>' + esc(j.id) + '</code> on <code>' + esc(j.node_name) + '</code> · ' + esc(j.status) + ' (exit ' + (j.exit_code ?? 0) + ')</span>'
-      + '<button class="tonal btn-xs" onclick="document.getElementById(\'jobLogPanel\').style.display=\'none\'">Close</button>'
+
+    inspectedCommandText = String(j.command || "");
+    let cmdHtml = "";
+    if (inspectedCommandText) {
+      const lineCount = inspectedCommandText.split(/\r?\n/).length;
+      const isLong = lineCount > 5 || inspectedCommandText.length > 320;
+      const metaLabel = lineCount > 1 ? ("Command · " + lineCount + " lines") : "Command";
+      const expandBtn = isLong
+        ? '<button class="outlined btn-xs" data-lines="' + lineCount + '" onclick="toggleInspectedCommand(this)">' + (lineCount > 1 ? ("Expand (" + lineCount + " lines)") : "Expand") + '</button>'
+        : '';
+      cmdHtml = '<div class="job-cmd-box">'
+        + '<div class="job-cmd-head">'
+        + '<span class="job-cmd-label"><span class="job-cmd-prompt">$</span> ' + esc(metaLabel)
+        + (j.remote_cwd ? ' · <code>' + esc(j.remote_cwd) + '</code>' : '') + '</span>'
+        + '<span class="job-cmd-actions">'
+        + expandBtn
+        + '<button class="tonal btn-xs" onclick="copyInspectedCommand(this)">Copy</button>'
+        + '</span>'
+        + '</div>'
+        + '<pre id="jobCmdPre" class="job-cmd-pre' + (isLong ? ' is-long' : '') + '">' + esc(inspectedCommandText) + '</pre>'
+        + '</div>';
+    }
+
+    const durPart = j.duration_ms != null ? (' · ' + esc(fmtDur(j.duration_ms))) : '';
+    panel.innerHTML = '<div class="row job-panel-head">'
+      + '<span class="job-panel-meta"><code>' + esc(j.id) + '</code> on <code>' + esc(j.node_name) + '</code> · '
+      + statusBadge(cls, j.status) + ' · exit <code>' + (j.exit_code ?? 0) + '</code>' + durPart + '</span>'
+      + '<button class="tonal btn-xs" onclick="closeJobPanel()">Close</button>'
       + '</div>'
+      + cmdHtml
       + '<div class="log-box">' + esc(combined) + '</div>';
   } catch (e) {
     panel.innerHTML = '<div class="empty">Failed to load logs: ' + esc(e) + '</div>';
@@ -169,12 +233,7 @@ async function cancelJob(host, id) {
       body: JSON.stringify({ host, job_id: id })
     });
     if (!resp.ok) throw new Error(await resp.text());
-    await window.addEventListener("scroll", () => {
-  const bar = document.getElementById("topAppBar");
-  if (bar) bar.classList.toggle("scrolled", window.scrollY > 4);
-}, { passive: true });
-
-loadStatus(false);
+    await loadStatus(false);
   } catch (e) {
     alert("Cancel failed: " + e);
   }
