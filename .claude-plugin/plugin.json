@@ -1,6 +1,6 @@
 {
   "name": "fleet",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Cross-host AI device fleet router, executor, and MCP/transcript sync for macOS and Linux machines.",
   "author": {
     "name": "kvanzuijlen",
