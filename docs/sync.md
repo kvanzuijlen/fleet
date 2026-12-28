@@ -18,7 +18,11 @@ Keep your AI coding conversations available across every machine in your fleet u
 - **Phase 1:** Pulls newer/missing transcripts from all online peers into the controlling machine.
 - **Phase 2:** Pushes the converged union back out to all online peers.
 - **Never deletes files:** Uses newest/largest-wins conflict resolution, and performs **line-level union merging** on append-only JSONL files like `~/.claude/history.jsonl`.
-- **Strictly allowlisted roots:** Only syncs well-known transcript directories (`~/.claude/projects`, `~/.claude/history.jsonl`, `~/.gemini/antigravity/{brain,conversations,annotations}`, `~/.codex/sessions`). Credentials, sockets, and live SQLite WAL files are never exposed.
+- **Strictly allowlisted roots:** Only syncs well-known transcript directories (`~/.claude/projects`, `~/.claude/history.jsonl`, `~/.gemini/antigravity/{brain,conversations,annotations}`, `~/.codex/sessions`). Credentials and sockets are never exposed.
+- **3-layer SQLite WAL protection:**
+  1. **Sidecar & backup exclusion:** `*-wal`, `*-shm`, `*-journal`, and `*.bak` files are always excluded on scan, pack, and unpack so sidecars are never mixed across hosts.
+  2. **Locked active DBs + safe online backup guard:** Any `.db`/`.sqlite`/`.sqlite3` file with an active sibling `-wal`/`-shm`/`-journal` is marked `locked` during scan (skipped in both push and pull directions until closed/checkpointed); if a database becomes active between scan and pack, `fleet` takes a consistent snapshot via `sqlite3 .backup` (or skips it rather than raw-copying).
+  3. **Target-side write protection:** Unpack refuses to overwrite any local SQLite database that currently has an active `-wal`, `-shm`, or `-journal` on disk, protecting open conversations even from older peers.
 
 ```bash
 fleet transcripts status                          # dry-run preview

@@ -17,6 +17,7 @@ Run `fleet <command> --help` for full per-command flag documentation.
 | `fleet shell` | Open an interactive synced PTY shell on a routed or chosen host |
 | `fleet forward <host> <port...>` | Forward one or more loopback ports from a peer to localhost |
 | `fleet daemon` | Run the worker RPC server, Streamable HTTP `/mcp`, optional `--tsnet` / `--iroh` / `--ingress`, and periodic transcript sync |
+| `fleet daemon install\|uninstall\|status` | Install, inspect, or remove `fleet daemon` as a persistent user background service (`launchd` LaunchAgent on macOS, `systemd --user` on Linux) |
 | `fleet transcripts sync\|status` | Multi-way additive AI session transcript sync |
 | `fleet setup sync\|status\|bridge` | Opt-in multi-way MCP & skills sync and local client bridging |
 | `fleet install-mcp` | Register `fleet` MCP server in `agy`, `claude`, `codex`, or `cursor` |
@@ -26,6 +27,21 @@ Run `fleet <command> --help` for full per-command flag documentation.
 | `fleet completion zsh\|bash\|fish` | Generate shell completion scripts with dynamic host, profile, tag, and SSH completions |
 | `fleet mcp` | Run the stdio MCP server (with live `config.json` hot-reload) |
 | `fleet version` | Show version, build flags, repo, and whether a newer GitHub release is available |
+
+## Running `fleet daemon` as a Persistent Background Service
+
+Keep your local workstation or server online across reboots and wakes using the built-in user service manager (`launchd` LaunchAgent at `~/Library/LaunchAgents/dev.fleetmcp.daemon.plist` on macOS, or `systemd --user` at `~/.config/systemd/user/fleet.service` on Linux):
+
+```bash
+# Install and start the background daemon (forwards --tsnet, --listen, --ingress, --sync-transcripts, --role, etc.)
+fleet daemon install --tsnet
+
+# Check whether the service is installed, enabled, and running (supports --json)
+fleet daemon status
+
+# Stop, disable, and remove the service
+fleet daemon uninstall
+```
 
 ## Reliable SSH-Free Upgrades
 
