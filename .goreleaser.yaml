@@ -37,10 +37,13 @@ checksum:
   name_template: "checksums.txt"
   algorithm: sha256
 
-# release-please manages CHANGELOG.md and release notes on the GitHub Release;
-# GoReleaser appends the built binaries and checksums.txt to that release.
+# release-please creates a draft GitHub Release with CHANGELOG.md notes (and cuts the tag);
+# GoReleaser attaches binaries + checksums.txt to that existing draft and publishes it,
+# keeping the workflow compatible with GitHub Immutable Releases.
 changelog:
   disable: true
 
 release:
   mode: append
+  draft: false
+  use_existing_draft: true
