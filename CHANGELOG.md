@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/kvanzuijlen/fleet/compare/v0.3.1...v0.4.0) (2027-01-01)
+
+
+### Features
+
+* **mcp:** support commands string array in run_command ([882ce65](https://github.com/kvanzuijlen/fleet/commit/882ce65e368c44b009e50ded13ced74961c3afa4))
+
+
+### Bug Fixes
+
+* **ci:** guard empty release-please pr output in release workflow ([5d1a55c](https://github.com/kvanzuijlen/fleet/commit/5d1a55c7d7adb377cdbae3779a0189b68c2ef5b0))
+
 ## [0.3.1](https://github.com/kvanzuijlen/fleet/compare/v0.3.0...v0.3.1) (2026-12-28)
 
 
