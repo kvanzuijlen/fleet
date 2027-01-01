@@ -1013,7 +1013,8 @@ ${[H,Y].filter(Boolean).join(`
       <span class="prompt">$</span>
       <pre class="cmdtext${H?" is-long":""}${N.cmdExpanded?" expanded":""}">${E(Q)}</pre>
       <div class="cmd-controls">${Y}${G}${J}</div>
-    </div>`}function oL(){let Q=N.inputArgs||{},M=typeof Q.host==="string"&&Q.host||Array.isArray(Q.hosts)&&Q.hosts.join(", ")||Array.isArray(Q.tags)&&`tags:${Q.tags.join(",")}`||"auto",W=typeof Q.command==="string"?Q.command:"",H=typeof Q.remote_cwd==="string"?Q.remote_cwd:"";return`
+    </div>`}function oL(){let Q=N.inputArgs||{},M=typeof Q.host==="string"&&Q.host||Array.isArray(Q.hosts)&&Q.hosts.join(", ")||Array.isArray(Q.tags)&&`tags:${Q.tags.join(",")}`||"auto",W=typeof Q.command==="string"&&Q.command?Q.command:Array.isArray(Q.commands)?Q.commands.filter((Y)=>typeof Y==="string"&&Y.trim()!=="").join(`
+`):"",H=typeof Q.remote_cwd==="string"?Q.remote_cwd:"";return`
     <div class="card">
       <div class="topbar">
         <div class="meta-row">

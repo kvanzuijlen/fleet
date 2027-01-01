@@ -43,7 +43,7 @@ The repository root includes `.claude-plugin/plugin.json`, `.claude-plugin/marke
 | --- | --- |
 | `list_devices` | Lists fleet devices visible in the active profile (OS, arch, GPUs, 1/5/15m load, tags, tools, transport, online status) plus available profiles — renders the interactive **Fleet Devices** MCP App (`ui://fleet/devices.html`) |
 | `route_preview` | Dry-run routing preview for a `task` or `command` without syncing or executing |
-| `run_command` | Routes, syncs workspace deltas, materializes environments, supports `remote_cwd`, concurrent `--hosts`/`--tags` fan-out, progress-bar folding, and auto-detaching background jobs (emitting MCP `notifications/message` when detached jobs finish) — renders the **Fleet Terminal** MCP App (`ui://fleet/terminal.html`) |
+| `run_command` | Routes, syncs workspace deltas, materializes environments, supports single `command` or multi-line `commands` (`string[]`), `remote_cwd`, concurrent `--hosts`/`--tags` fan-out, progress-bar folding, and auto-detaching background jobs (emitting MCP `notifications/message` when detached jobs finish) — renders the **Fleet Terminal** MCP App (`ui://fleet/terminal.html`) |
 | `manage_jobs` | Lists, inspects (`status`), waits event-driven with progress heartbeats (`wait`), or cancels (`cancel`) background/auto-detached jobs across fleet hosts — renders the interactive **Fleet Jobs** MCP App (`ui://fleet/jobs.html`) |
 | `sync_workspace` | Pushes `.gitignore`-aware workspace deltas (excluding `.env` secrets) to a specific host |
 | `ensure_environment` | Materializes declarative project dependencies (`mise`, `devbox`, `nix`, `uv`, `pnpm`, `bun`, `npm`, `go`, `cargo`) on a target host |

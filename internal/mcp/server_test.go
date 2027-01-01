@@ -1013,5 +1013,54 @@ func TestMCPRunCommandNonZeroExitNotToolError(t *testing.T) {
 		t.Fatalf("expected isError:false for partial fan-out so terminal tabs render, got: %s", string(fanPartial.Result))
 	}
 
+	// 5. Multi-line `commands` array joins lines with '\n' and rejects missing or conflicting args.
+	multiResp := call(7, "tools/call", map[string]any{
+		"name": "run_command",
+		"arguments": map[string]any{
+			"host":     "local-mac",
+			"no_sync":  true,
+			"commands": []string{"echo line-one", "echo line-two"},
+		},
+	})
+	var multiEnv struct {
+		Content []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+		StructuredContent struct {
+			Command string `json:"command"`
+		} `json:"structuredContent"`
+		IsError bool `json:"isError"`
+	}
+	if err := json.Unmarshal(multiResp.Result, &multiEnv); err != nil {
+		t.Fatalf("unmarshal multi-line commands: %v (%s)", err, string(multiResp.Result))
+	}
+	if multiEnv.IsError || multiEnv.StructuredContent.Command != "echo line-one\necho line-two" ||
+		len(multiEnv.Content) == 0 || !strings.Contains(multiEnv.Content[0].Text, "line-one\nline-two") {
+		t.Fatalf("unexpected multi-line commands result: %s", string(multiResp.Result))
+	}
+
+	bothResp := call(8, "tools/call", map[string]any{
+		"name": "run_command",
+		"arguments": map[string]any{
+			"host":     "local-mac",
+			"command":  "echo a",
+			"commands": []string{"echo b"},
+		},
+	})
+	if !strings.Contains(string(bothResp.Result), `"isError":true`) {
+		t.Fatalf("expected isError:true when both command and commands are provided, got: %s", string(bothResp.Result))
+	}
+
+	emptyResp := call(9, "tools/call", map[string]any{
+		"name": "run_command",
+		"arguments": map[string]any{
+			"host":     "local-mac",
+			"commands": []string{"   "},
+		},
+	})
+	if !strings.Contains(string(emptyResp.Result), `"isError":true`) {
+		t.Fatalf("expected isError:true when commands is effectively empty, got: %s", string(emptyResp.Result))
+	}
+
 	_ = inW.Close()
 }

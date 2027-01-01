@@ -495,7 +495,12 @@ function renderLoading(): string {
     (Array.isArray(args.hosts) && args.hosts.join(", ")) ||
     (Array.isArray(args.tags) && `tags:${args.tags.join(",")}`) ||
     "auto";
-  const cmd = typeof args.command === "string" ? args.command : "";
+  const cmd =
+    typeof args.command === "string" && args.command
+      ? args.command
+      : Array.isArray(args.commands)
+        ? args.commands.filter((c): c is string => typeof c === "string" && c.trim() !== "").join("\n")
+        : "";
   const cwd = typeof args.remote_cwd === "string" ? args.remote_cwd : "";
   return `
     <div class="card">

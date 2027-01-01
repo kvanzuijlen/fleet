@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -516,18 +517,19 @@ func (s *Server) handleToolsList(msg rpcMessage) {
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"command":          map[string]string{"type": "string", "description": "Shell command to execute."},
+					"command":          map[string]string{"type": "string", "description": "Single-line shell command to execute. For multi-step commands, prefer 'commands' (string array) instead of chaining with ';' or escaped newlines."},
+					"commands":         map[string]any{"type": "array", "items": map[string]string{"type": "string"}, "description": "Preferred for multi-step commands: ordered list of shell command lines joined with newlines (keeps tool arguments readable without escaped newlines or semicolons). Provide either 'command' or 'commands'."},
 					"task":             map[string]string{"type": "string", "description": "Optional intent description to help route to the best host."},
-					"context":          map[string]string{"type": "string", "description": "Optional extra routing context (e.g. 'Linux container test')."},
+					"context":          map[string]string{"type": "string", "description": "Optional extra routing context when host is 'auto'/omitted (omit when targeting an explicit host)."},
 					"profile":          map[string]string{"type": "string", "description": "Optional named profile (e.g. 'work', 'personal')."},
 					"workspace_dir":    map[string]string{"type": "string", "description": "Local workspace directory to sync/run in."},
-					"remote_cwd":       map[string]string{"type": "string", "description": "Existing working directory path on the target host (implies no_sync=true; e.g. '~/ws/docker')."},
+					"remote_cwd":       map[string]string{"type": "string", "description": "Existing working directory path on the target host (implies no_sync=true; use relative paths in commands)."},
 					"host":             map[string]string{"type": "string", "description": "Single target device name or 'auto' (default)."},
 					"hosts":            map[string]any{"type": "array", "items": map[string]string{"type": "string"}, "description": "Optional list of target host names (or ['all']) to run the command concurrently across multiple hosts."},
 					"tags":             map[string]any{"type": "array", "items": map[string]string{"type": "string"}, "description": "Optional required tags (e.g. ['homelab']) to fan out concurrently across all matching online hosts."},
 					"env":              map[string]any{"type": "object", "additionalProperties": map[string]string{"type": "string"}, "description": "Optional ephemeral KEY=VALUE environment variables injected in memory for this command only."},
 					"env_file":         map[string]string{"type": "string", "description": "Optional local .env file path to forward ephemerally in memory."},
-					"no_sync":          map[string]string{"type": "boolean", "description": "Skip pushing/pulling workspace files."},
+					"no_sync":          map[string]string{"type": "boolean", "description": "Skip pushing/pulling workspace files (already implied when remote_cwd is set)."},
 					"no_env":           map[string]string{"type": "boolean", "description": "Skip automatic declarative environment bootstrap."},
 					"timeout_sec":      map[string]string{"type": "integer", "description": "Command timeout in seconds (default 600)."},
 					"async":            map[string]string{"type": "boolean", "description": "Start as a background job and return immediately with job.id."},
@@ -537,7 +539,6 @@ func (s *Server) handleToolsList(msg rpcMessage) {
 					"max_output_bytes": map[string]string{"type": "integer", "description": "Maximum tail bytes returned per stream (default 65536; set 0 for uncapped)."},
 					"format":           map[string]string{"type": "string", "description": "Text content format: 'text' (default, clean unescaped stdout/stderr) or 'json'."},
 				},
-				"required": []string{"command"},
 			},
 		},
 		{
@@ -756,6 +757,7 @@ func (s *Server) handleToolsCall(ctx context.Context, msg rpcMessage) {
 	case "run_command":
 		var args struct {
 			Command        string            `json:"command"`
+			Commands       []string          `json:"commands"`
 			Task           string            `json:"task"`
 			Context        string            `json:"context"`
 			Profile        string            `json:"profile"`
@@ -780,8 +782,9 @@ func (s *Server) handleToolsCall(ctx context.Context, msg rpcMessage) {
 			s.sendToolText(msg.ID, "invalid run_command arguments: "+err.Error(), true)
 			return
 		}
-		if strings.TrimSpace(args.Command) == "" {
-			s.sendToolText(msg.ID, "command argument is required", true)
+		cmdStr, err := resolveRunCommand(args.Command, args.Commands)
+		if err != nil {
+			s.sendToolText(msg.ID, err.Error(), true)
 			return
 		}
 		cfg, prf, _, _, err := s.resolveScope(args.Profile)
@@ -813,7 +816,7 @@ func (s *Server) handleToolsCall(ctx context.Context, msg rpcMessage) {
 		}
 
 		runOpts := daemon.RunOptions{
-			Command:               args.Command,
+			Command:               cmdStr,
 			Task:                  args.Task,
 			Context:               joinContext(prf.Context, args.Context),
 			WorkspaceDir:          wsDir,
@@ -848,7 +851,7 @@ func (s *Server) handleToolsCall(ctx context.Context, msg rpcMessage) {
 					allTransportErr = false
 				}
 			}
-			structured := buildFanOutStructured(args.Command, strings.TrimSpace(args.RemoteCWD), fanRes)
+			structured := buildFanOutStructured(cmdStr, strings.TrimSpace(args.RemoteCWD), fanRes)
 			if strings.EqualFold(strings.TrimSpace(args.Format), "json") {
 				data, _ := json.MarshalIndent(map[string]any{"results": fanRes}, "", "  ")
 				s.sendToolResult(msg.ID, string(data), structured, allTransportErr)
@@ -869,7 +872,7 @@ func (s *Server) handleToolsCall(ctx context.Context, msg rpcMessage) {
 		// Return isError: false whenever the remote command actually executed so MCP App
 		// hosts (e.g. Antigravity) mount ui://fleet/terminal.html and display the non-zero
 		// exit badge + stdout/stderr instead of replacing the card with a generic tool error.
-		structured := buildRunStructured(args.Command, strings.TrimSpace(args.RemoteCWD), &res)
+		structured := buildRunStructured(cmdStr, strings.TrimSpace(args.RemoteCWD), &res)
 		if strings.EqualFold(strings.TrimSpace(args.Format), "json") {
 			data, _ := json.MarshalIndent(res, "", "  ")
 			s.sendToolResult(msg.ID, string(data), structured, false)
@@ -1464,6 +1467,26 @@ func (s *Server) writeMessage(msg rpcMessage) error {
 
 func normalizeID(raw json.RawMessage) string {
 	return strings.TrimSpace(string(raw))
+}
+
+func resolveRunCommand(single string, lines []string) (string, error) {
+	hasSingle := strings.TrimSpace(single) != ""
+	cleaned := make([]string, 0, len(lines))
+	for _, l := range lines {
+		if strings.TrimSpace(l) != "" {
+			cleaned = append(cleaned, l)
+		}
+	}
+	if hasSingle && len(cleaned) > 0 {
+		return "", errors.New("provide either 'command' or 'commands', not both")
+	}
+	if len(cleaned) > 0 {
+		return strings.Join(cleaned, "\n"), nil
+	}
+	if hasSingle {
+		return single, nil
+	}
+	return "", errors.New("either 'command' or 'commands' argument is required")
 }
 
 func splitCSV(raw string) []string {
